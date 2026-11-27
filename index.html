@@ -4,32 +4,74 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tippel-Zähler</title>
+<meta name="theme-color" content="#ffffff">
 <style>
-  body{margin:0;background:#111;color:#fff;font-family:system-ui,sans-serif;text-align:center}
-  #stage{position:relative;max-width:480px;margin:auto}
-  video,canvas{width:100%;display:block;transform:scaleX(-1)}
-  video{max-height:50vh;object-fit:contain}
-  canvas{position:absolute;inset:0;height:100%;object-fit:contain}
-  #count{font-size:28vw;font-weight:800;line-height:1.05}
-  #info,#phase{font-size:1.4rem;margin:6px}
-  button{font-size:1.2rem;padding:14px 20px;margin:6px;border-radius:10px;border:0}
-  label{display:block;margin:10px}
-  body.fast{background:#7a1f00}
-  small{opacity:.6}
+  :root{--bg:#f5f6f8;--card:#fff;--fg:#14171c;--muted:#6b7280;--accent:#2563eb;--fast:#ffe2d1}
+  :root.dark{--bg:#0f1115;--card:#1b1f27;--fg:#f3f4f6;--muted:#9ca3af;--accent:#3b82f6;--fast:#5c2100}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;text-align:center;overflow:hidden}
+  body.fast{background:var(--fast)}
+  #app{height:100vh;height:100dvh;display:flex;flex-direction:column;gap:10px;padding:12px 16px;max-width:600px;margin:auto}
+  header{display:flex;justify-content:space-between;align-items:center}
+  button{font:600 1.1rem system-ui,sans-serif;border:0;border-radius:16px;padding:14px;background:var(--card);color:var(--fg);box-shadow:0 1px 4px #0002}
+  #menu{font-size:1.5rem;padding:6px 14px}
+  #phase{font-size:1.3rem;font-weight:600;min-height:1.6em}
+  main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;position:relative}
+  #stage{position:relative;min-height:0;border-radius:20px;overflow:hidden;background:#000}
+  video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+  #numbers{display:flex;flex-direction:column;justify-content:center;align-items:center}
+  #count{font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .stats{display:flex;gap:32px;justify-content:center}
+  .stats b{display:block;font-size:2.2rem;font-variant-numeric:tabular-nums}
+  .stats span{color:var(--muted);font-size:.9rem}
+  /* Ansicht: große Zahl, Kamera nur als kleine Kontrolle */
+  .view-number #numbers{flex:1}
+  .view-number #count{font-size:min(46vw,30dvh,260px)}
+  .view-number #stage{height:22dvh;width:calc(22dvh * .75);align-self:center;flex:none}
+  /* Ansicht: Kamera und Zahl */
+  .view-split #stage{flex:1}
+  .view-split #count{font-size:min(30vw,18dvh,160px)}
+  /* Ansicht: großes Kamerabild mit Zähler darüber */
+  .view-camera #stage{flex:1}
+  .view-camera #numbers{position:absolute;left:10px;right:10px;bottom:10px;color:#fff;text-shadow:0 2px 8px #000;background:#0006;border-radius:16px;padding:8px}
+  .view-camera #count{font-size:min(24vw,14dvh,130px)}
+  .view-camera .stats span{color:#ddd}
+  footer{display:flex;gap:12px}
+  #start{flex:2;background:var(--accent);color:#fff;font-size:1.4rem;padding:18px}
+  #reset{flex:1}
+  dialog{border:0;border-radius:20px;background:var(--card);color:var(--fg);width:min(92vw,440px);max-height:90dvh;padding:20px;text-align:left}
+  dialog::backdrop{background:#0008}
+  dialog label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+  dialog input[type=checkbox]{width:24px;height:24px}
+  select{font-size:1rem;padding:8px}
+  dialog button{width:100%;margin-top:10px;background:var(--bg)}
+  small{color:var(--muted);display:block;margin-top:12px;text-align:center}
 </style>
 </head>
-<body>
-<div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
-<div id="count">0</div>
-<div id="info">0 Schritte/min</div>
-<div id="phase">Bereit</div>
-<button id="start" disabled>Lade Erkennung …</button>
-<button id="reset">Zurücksetzen</button>
-<label><input type="checkbox" id="interval"> Intervall: 20 s normal, 10 s schnell</label>
-<label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
-<button id="rec">Testaufnahme (20 s)</button>
-<a id="save" hidden style="display:block;color:#6cf;font-size:1.3rem;margin:10px">Aufnahme speichern</a>
-<small>Version 3 · <span id="fps">0</span> Bilder/s</small>
+<body class="view-number">
+<div id="app">
+  <header><strong>Tippel-Zähler</strong><button id="menu" aria-label="Optionen">⚙</button></header>
+  <div id="phase">Bereit</div>
+  <main>
+    <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
+    <div id="numbers">
+      <div id="count">0</div>
+      <div class="stats"><div><b id="time">00:00</b><span>Zeit</span></div><div><b id="info">0</b><span>Schritte/min</span></div></div>
+    </div>
+  </main>
+  <footer><button id="start" disabled>Lade …</button><button id="reset">Zurück&shy;setzen</button></footer>
+</div>
+<dialog id="options">
+  <label>Ansicht <select id="view"><option value="number">Große Zahl</option><option value="split">Bild und Zahl</option><option value="camera">Großes Bild</option></select></label>
+  <label>Dunkles Design <input type="checkbox" id="dark"></label>
+  <label>Intervall: 20 s normal, 10 s schnell <input type="checkbox" id="interval"></label>
+  <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
+  <button id="rec">Testaufnahme (20 s)</button>
+  <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
+  <button id="close">Fertig</button>
+  <small>Version 4 · <span id="fps">0</span> Bilder/s</small>
+</dialog>
 
 <script type="module">
 const $ = id => document.getElementById(id);
@@ -59,7 +101,7 @@ function step(lm, t, w, h, sens) {
   const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
   const shin = (len(25,27) + len(26,28)) / 2;
   const standing = [0,1].every(i => lm[23+i].y < lm[25+i].y && lm[25+i].y < lm[27+i].y);
-  if (!standing || shin < .08*h || shin > .4*h) return stop('Aufrecht mit etwas Abstand hinstellen');
+  if (!standing || shin < .08*h || shin > .4*h) return stop('Aufrecht, mit Abstand hinstellen');
   if (okSince === null) { okSince = t; scale = shin; }
   scale += (shin - scale) * .03;
   if (t - okSince < 1500) return 'Gleich geht\'s los …';
@@ -67,7 +109,34 @@ function step(lm, t, w, h, sens) {
   return '';
 }
 
-let landmarker, running = false, audio, startT = 0, fast = false, frames = 0, fpsT = 0, videoT = -1;
+// --- Einstellungen (werden auf dem Handy gespeichert) ---
+let prefs = {};
+try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
+function apply() {
+  document.body.classList.remove('view-number', 'view-split', 'view-camera');
+  document.body.classList.add('view-' + $('view').value);
+  document.documentElement.classList.toggle('dark', $('dark').checked);
+  document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
+}
+for (const id of ['view', 'dark', 'interval', 'sens']) {
+  const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
+  if (id in prefs) el[key] = prefs[id];
+  el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
+}
+apply();
+$('menu').onclick = () => $('options').showModal();
+$('close').onclick = () => $('options').close();
+
+// Timer läuft ab dem ersten gezählten Schritt
+let elapsed = 0, tick = null;
+function timer(t) {
+  if (count > 0 && tick !== null) elapsed += t - tick;
+  tick = t;
+  const s = Math.floor(elapsed / 1000);
+  $('time').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+let landmarker, running = false, audio, fast = false, frames = 0, fpsT = 0, videoT = -1;
 
 function beep(freq) {
   const o = audio.createOscillator(), g = audio.createGain();
@@ -95,18 +164,20 @@ function record(lm, t, w, h) {
     $('save').hidden = false;
     $('save').textContent = 'Aufnahme speichern (App hat ' + (count - rec.frames[0].n) + ' Schritte gezählt)';
     $('rec').textContent = 'Testaufnahme (20 s)'; rec = null;
+    $('options').showModal();
   }
 }
 $('rec').onclick = () => {
   if (!running) { $('phase').textContent = 'Zuerst Start drücken'; return; }
+  $('options').close();
   rec = { from: performance.now() + 5000, frames: [] };
   $('save').hidden = true;
 };
 
 function phase(t) {
-  if (!$('interval').checked) { fast = false; $('phase').textContent = 'Zählt'; }
+  if (!$('interval').checked || !count) { fast = false; $('phase').textContent = 'Zählt'; }
   else {
-    const s = ((t - startT) / 1000) % 30, isFast = s >= 20;
+    const s = (elapsed / 1000) % 30, isFast = s >= 20;
     if (isFast !== fast) { fast = isFast; beep(fast ? 1200 : 600); }
     $('phase').textContent = (fast ? 'SCHNELL! ' : 'Normal ') + Math.ceil((fast ? 30 : 20) - s) + ' s';
   }
@@ -126,25 +197,27 @@ function loop() {
       for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
     }
     const why = step(lm, t, w, h, +$('sens').value);
+    timer(t);
     phase(t);
     if (why) $('phase').textContent = why;
     record(lm, t, w, h);
+    if (rec) $('phase').textContent = $('rec').textContent;
   }
   stamps = stamps.filter(s => t - s < 5000);
   $('count').textContent = count;
-  $('info').textContent = stamps.length * 12 + ' Schritte/min';
+  $('info').textContent = stamps.length * 12;
   if (t - fpsT > 1000) { $('fps').textContent = frames; frames = 0; fpsT = t; }
   requestAnimationFrame(loop);
 }
 
 $('start').onclick = async () => {
-  if (running) { running = false; rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; return; }
+  if (running) { running = false; rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; document.body.classList.remove('fast'); return; }
   try {
     audio ||= new AudioContext(); await audio.resume();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
     await video.play();
     try { await navigator.wakeLock?.request('screen'); } catch {}
-    running = true; startT = performance.now(); ext = okSince = null; fast = false;
+    running = true; tick = null; ext = okSince = null; fast = false;
     block();
     $('start').textContent = 'Stopp'; loop();
   } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
@@ -157,7 +230,8 @@ addEventListener('devicemotion', e => {
   if ((a && Math.hypot(a.x, a.y, a.z) > 1) || (r && Math.hypot(r.alpha, r.beta, r.gamma) > 12)) block();
 });
 
-$('reset').onclick = () => { count = 0; stamps = []; startT = performance.now(); $('count').textContent = 0; };
+$('reset').onclick = () => { count = 0; stamps = []; elapsed = 0; fast = false; document.body.classList.remove('fast');
+  $('count').textContent = 0; $('info').textContent = 0; $('time').textContent = '00:00'; };
 
 try {
   const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
