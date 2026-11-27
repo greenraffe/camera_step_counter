@@ -27,7 +27,9 @@
 <button id="reset">Zurücksetzen</button>
 <label><input type="checkbox" id="interval"> Intervall: 20 s normal, 10 s schnell</label>
 <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
-<small>Version 1 · <span id="fps">0</span> Bilder/s</small>
+<button id="rec">Testaufnahme (20 s)</button>
+<a id="save" hidden style="display:block;color:#6cf;font-size:1.3rem;margin:10px">Aufnahme speichern</a>
+<small>Version 2 · <span id="fps">0</span> Bilder/s</small>
 
 <script type="module">
 const $ = id => document.getElementById(id);
@@ -55,6 +57,34 @@ function beep(freq) {
   o.frequency.value = freq; g.gain.value = .5;
   o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .35);
 }
+
+// --- Testaufnahme: nur Körperpunkte, kein Bild ---
+let rec = null;
+function record(lm, t, w, h) {
+  if (!rec || t < rec.from) {
+    if (rec) $('rec').textContent = 'Los in ' + Math.ceil((rec.from - t) / 1000) + ' s';
+    return;
+  }
+  if (!rec.started) { rec.started = true; beep(900); }
+  const r = v => Math.round(v * 10000) / 10000;
+  rec.frames.push({ t: Math.round(t - rec.from), n: count,
+    p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
+  $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
+  if (t - rec.from >= 20000) {
+    beep(400);
+    const data = { version: 2, w, h, sens: +$('sens').value, frames: rec.frames };
+    $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    $('save').download = 'aufnahme-' + Date.now() + '.json';
+    $('save').hidden = false;
+    $('save').textContent = 'Aufnahme speichern (App hat ' + (count - rec.frames[0].n) + ' Schritte gezählt)';
+    $('rec').textContent = 'Testaufnahme (20 s)'; rec = null;
+  }
+}
+$('rec').onclick = () => {
+  if (!running) { $('phase').textContent = 'Zuerst Start drücken'; return; }
+  rec = { from: performance.now() + 5000, frames: [] };
+  $('save').hidden = true;
+};
 
 function phase(t) {
   if (!$('interval').checked) { fast = false; $('phase').textContent = 'Zählt'; }
@@ -84,6 +114,7 @@ function loop() {
       process((lm[27].y - lm[28].y) * h / scale, t, thr);
       phase(t);
     } else $('phase').textContent = 'Beine nicht im Bild';
+    record(lm, t, w, h);
   }
   stamps = stamps.filter(s => t - s < 5000);
   $('count').textContent = count;
@@ -93,7 +124,7 @@ function loop() {
 }
 
 $('start').onclick = async () => {
-  if (running) { running = false; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; return; }
+  if (running) { running = false; rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; return; }
   try {
     audio ||= new AudioContext(); await audio.resume();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
