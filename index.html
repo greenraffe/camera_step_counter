@@ -29,7 +29,7 @@
 <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
 <button id="rec">Testaufnahme (20 s)</button>
 <a id="save" hidden style="display:block;color:#6cf;font-size:1.3rem;margin:10px">Aufnahme speichern</a>
-<small>Version 2 · <span id="fps">0</span> Bilder/s</small>
+<small>Version 3 · <span id="fps">0</span> Bilder/s</small>
 
 <script type="module">
 const $ = id => document.getElementById(id);
@@ -37,17 +37,34 @@ const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
 
-// --- Zähllogik: Höhenunterschied zwischen linkem und rechtem Fuß ---
-let count = 0, side = 0, base = null, lastT = 0, lastStep = 0, stamps = [];
-function process(diff, t, thr) {
-  if (base === null || t - lastT > 500) { base = diff; side = 0; }
-  const dt = Math.max(0, t - lastT); lastT = t;
-  base += (diff - base) * Math.min(1, dt / 2000);   // gleicht Schrägstand aus
-  const d = diff - base;
-  const now = d > thr ? 1 : d < -thr ? -1 : 0;
-  if (now && now !== side && t - lastStep > 100) {
-    side = now; lastStep = t; count++; stamps.push(t);
+// --- Zähllogik: jedes Anheben der Knie (Mittelwert beider) ist ein Schritt ---
+let count = 0, up = false, ext = null, lastT = 0, lastStep = 0, stamps = [];
+let scale = 0, okSince = null, blockedUntil = 0;
+function process(y, t, thr) {          // y wächst nach unten
+  if (ext === null || t - lastT > 500) { ext = y; up = false; }
+  lastT = t;
+  if (!up) {
+    ext = Math.max(ext, y);
+    if (ext - y > thr && t - lastStep > 150) { up = true; ext = y; lastStep = t; count++; stamps.push(t); }
+  } else {
+    ext = Math.min(ext, y);
+    if (y - ext > thr) { up = false; ext = y; }
   }
+}
+// Gibt zurück, warum gerade nicht gezählt wird ('' = es wird gezählt)
+function step(lm, t, w, h, sens) {
+  const stop = why => { okSince = null; ext = null; return why; };
+  if (t < blockedUntil) return stop('Handy wird bewegt …');
+  if (!lm || ![23,24,25,26,27,28].every(i => lm[i].visibility > .6)) return stop('Beine nicht im Bild');
+  const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
+  const shin = (len(25,27) + len(26,28)) / 2;
+  const standing = [0,1].every(i => lm[23+i].y < lm[25+i].y && lm[25+i].y < lm[27+i].y);
+  if (!standing || shin < .08*h || shin > .4*h) return stop('Aufrecht mit etwas Abstand hinstellen');
+  if (okSince === null) { okSince = t; scale = shin; }
+  scale += (shin - scale) * .03;
+  if (t - okSince < 1500) return 'Gleich geht\'s los …';
+  process((lm[25].y + lm[26].y) / 2 * h / scale, t, .14 - sens * .01);
+  return '';
 }
 
 let landmarker, running = false, audio, startT = 0, fast = false, frames = 0, fpsT = 0, videoT = -1;
@@ -72,7 +89,7 @@ function record(lm, t, w, h) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     beep(400);
-    const data = { version: 2, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 3, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -104,16 +121,13 @@ function loop() {
     const lm = landmarker.detectForVideo(video, t).landmarks[0];
     const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
     // 25/26 Knie, 27/28 Knöchel
-    const ok = lm && [25,26,27,28].every(i => lm[i].visibility > .5);
-    if (ok) {
+    if (lm) {
       ctx.fillStyle = '#0f0';
-      for (const i of [25,26,27,28]) { ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
-      const shin = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
-      const scale = Math.max(shin(25,27), shin(26,28), 1);
-      const thr = 0.13 - $('sens').value * 0.011;   // Anteil der Unterschenkellänge
-      process((lm[27].y - lm[28].y) * h / scale, t, thr);
-      phase(t);
-    } else $('phase').textContent = 'Beine nicht im Bild';
+      for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
+    }
+    const why = step(lm, t, w, h, +$('sens').value);
+    phase(t);
+    if (why) $('phase').textContent = why;
     record(lm, t, w, h);
   }
   stamps = stamps.filter(s => t - s < 5000);
@@ -130,10 +144,19 @@ $('start').onclick = async () => {
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
     await video.play();
     try { await navigator.wakeLock?.request('screen'); } catch {}
-    running = true; startT = performance.now(); base = null; fast = false;
+    running = true; startT = performance.now(); ext = okSince = null; fast = false;
+    block();
     $('start').textContent = 'Stopp'; loop();
   } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
 };
+// Berührung oder Bewegung des Handys: kurz nicht zählen
+const block = () => { blockedUntil = performance.now() + 2000; };
+addEventListener('pointerdown', block);
+addEventListener('devicemotion', e => {
+  const a = e.acceleration, r = e.rotationRate;
+  if ((a && Math.hypot(a.x, a.y, a.z) > 1) || (r && Math.hypot(r.alpha, r.beta, r.gamma) > 12)) block();
+});
+
 $('reset').onclick = () => { count = 0; stamps = []; startT = performance.now(); $('count').textContent = 0; };
 
 try {
