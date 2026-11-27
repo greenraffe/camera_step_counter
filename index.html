@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tippel-Zähler</title>
+<style>
+  body{margin:0;background:#111;color:#fff;font-family:system-ui,sans-serif;text-align:center}
+  #stage{position:relative;max-width:480px;margin:auto}
+  video,canvas{width:100%;display:block;transform:scaleX(-1)}
+  video{max-height:50vh;object-fit:contain}
+  canvas{position:absolute;inset:0;height:100%;object-fit:contain}
+  #count{font-size:28vw;font-weight:800;line-height:1.05}
+  #info,#phase{font-size:1.4rem;margin:6px}
+  button{font-size:1.2rem;padding:14px 20px;margin:6px;border-radius:10px;border:0}
+  label{display:block;margin:10px}
+  body.fast{background:#7a1f00}
+  small{opacity:.6}
+</style>
+</head>
+<body>
+<div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
+<div id="count">0</div>
+<div id="info">0 Schritte/min</div>
+<div id="phase">Bereit</div>
+<button id="start" disabled>Lade Erkennung …</button>
+<button id="reset">Zurücksetzen</button>
+<label><input type="checkbox" id="interval"> Intervall: 20 s normal, 10 s schnell</label>
+<label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
+<small>Version 1 · <span id="fps">0</span> Bilder/s</small>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+
+// --- Zähllogik: Höhenunterschied zwischen linkem und rechtem Fuß ---
+let count = 0, side = 0, base = null, lastT = 0, lastStep = 0, stamps = [];
+function process(diff, t, thr) {
+  if (base === null || t - lastT > 500) { base = diff; side = 0; }
+  const dt = Math.max(0, t - lastT); lastT = t;
+  base += (diff - base) * Math.min(1, dt / 2000);   // gleicht Schrägstand aus
+  const d = diff - base;
+  const now = d > thr ? 1 : d < -thr ? -1 : 0;
+  if (now && now !== side && t - lastStep > 100) {
+    side = now; lastStep = t; count++; stamps.push(t);
+  }
+}
+
+let landmarker, running = false, audio, startT = 0, fast = false, frames = 0, fpsT = 0, videoT = -1;
+
+function beep(freq) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = freq; g.gain.value = .5;
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .35);
+}
+
+function phase(t) {
+  if (!$('interval').checked) { fast = false; $('phase').textContent = 'Zählt'; }
+  else {
+    const s = ((t - startT) / 1000) % 30, isFast = s >= 20;
+    if (isFast !== fast) { fast = isFast; beep(fast ? 1200 : 600); }
+    $('phase').textContent = (fast ? 'SCHNELL! ' : 'Normal ') + Math.ceil((fast ? 30 : 20) - s) + ' s';
+  }
+  document.body.classList.toggle('fast', fast);
+}
+
+function loop() {
+  if (!running) return;
+  const t = performance.now();
+  if (video.currentTime !== videoT) {
+    videoT = video.currentTime; frames++;
+    const lm = landmarker.detectForVideo(video, t).landmarks[0];
+    const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
+    // 25/26 Knie, 27/28 Knöchel
+    const ok = lm && [25,26,27,28].every(i => lm[i].visibility > .5);
+    if (ok) {
+      ctx.fillStyle = '#0f0';
+      for (const i of [25,26,27,28]) { ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
+      const shin = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
+      const scale = Math.max(shin(25,27), shin(26,28), 1);
+      const thr = 0.13 - $('sens').value * 0.011;   // Anteil der Unterschenkellänge
+      process((lm[27].y - lm[28].y) * h / scale, t, thr);
+      phase(t);
+    } else $('phase').textContent = 'Beine nicht im Bild';
+  }
+  stamps = stamps.filter(s => t - s < 5000);
+  $('count').textContent = count;
+  $('info').textContent = stamps.length * 12 + ' Schritte/min';
+  if (t - fpsT > 1000) { $('fps').textContent = frames; frames = 0; fpsT = t; }
+  requestAnimationFrame(loop);
+}
+
+$('start').onclick = async () => {
+  if (running) { running = false; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; return; }
+  try {
+    audio ||= new AudioContext(); await audio.resume();
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
+    await video.play();
+    try { await navigator.wakeLock?.request('screen'); } catch {}
+    running = true; startT = performance.now(); base = null; fast = false;
+    $('start').textContent = 'Stopp'; loop();
+  } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
+};
+$('reset').onclick = () => { count = 0; stamps = []; startT = performance.now(); $('count').textContent = 0; };
+
+try {
+  const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+  landmarker = await make('GPU').catch(() => make('CPU'));
+  $('start').disabled = false; $('start').textContent = 'Start';
+} catch (e) { $('start').textContent = 'Laden fehlgeschlagen'; $('phase').textContent = e.message; }
+</script>
+</body>
+</html>
