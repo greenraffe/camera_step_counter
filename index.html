@@ -70,7 +70,7 @@
   <button id="rec">Testaufnahme (20 s)</button>
   <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
   <button id="close">Fertig</button>
-  <small>Version 5 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 7 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -136,10 +136,10 @@ function timer(t) {
 
 let landmarker, running = false, audio, fast = false, frames = 0, fpsT = 0, videoT = -1;
 
-function beep(freq) {
+function beep(freq, delay = 0) {
   const o = audio.createOscillator(), g = audio.createGain();
   o.frequency.value = freq; g.gain.value = .5;
-  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .35);
+  o.connect(g).connect(audio.destination); o.start(audio.currentTime + delay); o.stop(audio.currentTime + delay + .35);
 }
 
 // --- Testaufnahme: nur Körperpunkte, kein Bild ---
@@ -155,8 +155,8 @@ function record(lm, t, w, h) {
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
-    beep(400);
-    const data = { version: 5, w, h, sens: +$('sens').value, frames: rec.frames };
+    [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
+    const data = { version: 7, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
