@@ -80,7 +80,7 @@
   <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 10 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 11 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -91,16 +91,20 @@ const MODEL = m => `https://storage.googleapis.com/mediapipe-models/pose_landmar
 
 // --- Zähllogik: jeder Wechsel zwischen linkem und rechtem Knie ist ein Schritt ---
 let count = 0, side = 0, lo = null, hi = 0, lastT = 0, lastStep = 0, stamps = [];
-let last3 = [];
+let last3 = [], base = 0;              // base = Wert im ruhigen Stand
 function process(raw, t, thr) {        // raw = Höhenunterschied der Knie
   const fresh = lo === null || t - lastT > 500;
   if (fresh) last3 = [];
   last3 = [...last3, raw].slice(-3);   // Median: einzelne Sprünge fallen weg
   const d = [...last3].sort((a, b) => a - b)[last3.length >> 1];
-  if (fresh) { lo = hi = d; side = 0; }
+  if (fresh) { lo = hi = base = d; side = 0; }
+  base += (d - base) * Math.min(1, (t - lastT) / 3000);
   lastT = t;
+  if (side && t - lastStep > 1200) { side = 0; lo = hi = d; }   // nach einer Pause neu beginnen
   lo = Math.min(lo, d); hi = Math.max(hi, d);
-  const next = side <= 0 && d - lo > thr ? 1 : side >= 0 && hi - d > thr ? -1 : 0;
+  // Das andere Knie muss wirklich höher sein; bloßes Absetzen zählt nicht
+  const next = side <= 0 && d - lo > thr && d - base > thr * .3 ? 1
+             : side >= 0 && hi - d > thr && base - d > thr * .3 ? -1 : 0;
   if (next && t - lastStep > 100) {
     side = next; lo = hi = d; lastStep = t; count++; stamps.push(t);
   }
@@ -186,7 +190,7 @@ function record(lm, t, w, h) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 10, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 11, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
