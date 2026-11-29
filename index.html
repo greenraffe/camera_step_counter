@@ -19,7 +19,7 @@
   #phase{font-size:1.3rem;font-weight:600;min-height:1.6em}
   main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;position:relative}
   #stage{position:relative;min-height:0;border-radius:20px;overflow:hidden;background:#000}
-  video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+  #stage video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
   #numbers{display:flex;flex-direction:column;justify-content:center;align-items:center}
   #count{font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
   .stats{display:flex;gap:32px;justify-content:center}
@@ -67,22 +67,30 @@
   <label>Dunkles Design <input type="checkbox" id="dark"></label>
   <label>Intervall: 20 s normal, 10 s schnell <input type="checkbox" id="interval"></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
+  <label>Erkennung <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
   <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
+  <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
+    <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 7 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 8 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
 const $ = id => document.getElementById(id);
 const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+const MODEL = m => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${m}/float16/latest/pose_landmarker_${m}.task`;
 
 // --- Zähllogik: jeder Wechsel zwischen linkem und rechtem Knie ist ein Schritt ---
 let count = 0, side = 0, lo = null, hi = 0, lastT = 0, lastStep = 0, stamps = [];
-function process(d, t, thr) {          // d = Höhenunterschied der Knie
-  if (lo === null || t - lastT > 500) { lo = hi = d; side = 0; }
+let last3 = [];
+function process(raw, t, thr) {        // raw = Höhenunterschied der Knie
+  const fresh = lo === null || t - lastT > 500;
+  if (fresh) last3 = [];
+  last3 = [...last3, raw].slice(-3);   // Median: einzelne Sprünge fallen weg
+  const d = [...last3].sort((a, b) => a - b)[last3.length >> 1];
+  if (fresh) { lo = hi = d; side = 0; }
   lastT = t;
   lo = Math.min(lo, d); hi = Math.max(hi, d);
   const next = side <= 0 && d - lo > thr ? 1 : side >= 0 && hi - d > thr ? -1 : 0;
@@ -116,13 +124,15 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'model']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
 }
 apply();
+$('model').addEventListener('change', () => location.reload());
 $('menu').onclick = () => $('options').showModal();
+$('speed').onchange = () => { $('clip').playbackRate = $('clip').defaultPlaybackRate = +$('speed').value; };
 $('close').onclick = () => $('options').close();
 
 // Timer läuft ab dem ersten gezählten Schritt
@@ -149,18 +159,32 @@ function record(lm, t, w, h) {
     if (rec) $('rec').textContent = 'Los in ' + Math.ceil((rec.from - t) / 1000) + ' s';
     return;
   }
-  if (!rec.started) { rec.started = true; beep(900); }
+  if (!rec.started) {
+    rec.started = true; beep(900);
+    try {
+      const chunks = [], m = new MediaRecorder(video.srcObject);
+      m.ondataavailable = e => chunks.push(e.data);
+      m.onstop = () => {
+        URL.revokeObjectURL($('clip').src);
+        $('clip').src = URL.createObjectURL(new Blob(chunks, { type: m.mimeType }));
+        $('clip').playbackRate = $('clip').defaultPlaybackRate = +$('speed').value;
+        $('replay').hidden = false;
+      };
+      m.start(); rec.media = m;
+    } catch {}
+  }
   const r = v => Math.round(v * 10000) / 10000;
   rec.frames.push({ t: Math.round(t - rec.from), n: count,
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 7, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 8, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
     $('save').textContent = 'Aufnahme speichern (App hat ' + (count - rec.frames[0].n) + ' Schritte gezählt)';
+    rec.media?.stop();
     $('rec').textContent = 'Testaufnahme (20 s)'; rec = null;
     $('options').showModal();
   }
@@ -169,7 +193,7 @@ $('rec').onclick = () => {
   if (!running) { $('phase').textContent = 'Zuerst Start drücken'; return; }
   $('options').close();
   rec = { from: performance.now() + 5000, frames: [] };
-  $('save').hidden = true;
+  $('save').hidden = true; $('replay').hidden = true;
 };
 
 function phase(t) {
@@ -192,7 +216,7 @@ function loop() {
     // 25/26 Knie, 27/28 Knöchel
     if (lm) {
       ctx.fillStyle = '#0f0';
-      for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
+      for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.fillStyle = i % 2 ? '#0f0' : '#fd0'; ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
     }
     const why = step(lm, t, w, h, +$('sens').value);
     timer(t);
@@ -209,7 +233,7 @@ function loop() {
 }
 
 $('start').onclick = async () => {
-  if (running) { running = false; rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; document.body.classList.remove('fast'); return; }
+  if (running) { running = false; rec?.media?.stop(); rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; document.body.classList.remove('fast'); return; }
   try {
     audio ||= new AudioContext(); await audio.resume();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
@@ -234,7 +258,7 @@ $('reset').onclick = () => { count = 0; stamps = []; elapsed = 0; fast = false; 
 try {
   const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
-  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL($('model').value), delegate }, runningMode: 'VIDEO', numPoses: 1 });
   landmarker = await make('GPU').catch(() => make('CPU'));
   $('start').disabled = false; $('start').textContent = 'Start';
 } catch (e) { $('start').textContent = 'Laden fehlgeschlagen'; $('phase').textContent = e.message; }
