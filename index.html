@@ -47,7 +47,7 @@
   select{font-size:1rem;padding:8px}
   dialog button{width:100%;margin-top:10px;background:var(--bg)}
   small{color:var(--muted);display:block;margin-top:12px;text-align:center}
-  #stage{border:5px solid transparent}
+  #stage{border:14px solid transparent}
   #stage.good{border-color:#16a34a}
   #stage.bad{border-color:#f59e0b}
   /* vor dem ersten Schritt: größeres Bild zum Ausrichten */
@@ -72,6 +72,7 @@
   <label>Ansicht <select id="view"><option value="number">Große Zahl</option><option value="split">Bild und Zahl</option><option value="camera">Großes Bild</option></select></label>
   <label>Dunkles Design <input type="checkbox" id="dark"></label>
   <label>Intervall: 20 s normal, 10 s schnell <input type="checkbox" id="interval"></label>
+  <label>Ton bei Ausrichtung <input type="checkbox" id="sound" checked></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
   <label>Erkennung <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
@@ -79,7 +80,7 @@
   <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 9 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 10 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -130,7 +131,7 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'model']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'model', 'sound']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
@@ -141,10 +142,10 @@ $('menu').onclick = () => $('options').showModal();
 $('speed').onchange = () => { $('clip').playbackRate = $('clip').defaultPlaybackRate = +$('speed').value; };
 $('close').onclick = () => $('options').close();
 
-// Timer läuft ab dem ersten gezählten Schritt
+// Timer läuft ab dem ersten Schritt und nur solange man sich bewegt
 let elapsed = 0, tick = null;
 function timer(t) {
-  if (count > 0 && tick !== null) elapsed += t - tick;
+  if (count > 0 && tick !== null && t - lastStep < 1500) elapsed += t - tick;
   tick = t;
   const s = Math.floor(elapsed / 1000);
   $('time').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
@@ -185,7 +186,7 @@ function record(lm, t, w, h) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 9, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 10, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -223,7 +224,7 @@ function guide(lm, t, w, h) {
   if (now) { goodSince = null; badSince ??= t; hint = now; if (t - badSince > 700) aligned = false; }
   else {
     badSince = null; goodSince ??= t;
-    if (!aligned && t - goodSince > 1000) { aligned = true; if (!count && !rec) beep(880); }
+    if (!aligned && t - goodSince > 1000) { aligned = true; if (!count && !rec && $('sound').checked) beep(880); }
   }
   $('stage').className = aligned ? 'good' : 'bad';
 }
@@ -248,7 +249,7 @@ function loop() {
     // 25/26 Knie, 27/28 Knöchel
     if (lm) {
       ctx.fillStyle = '#0f0';
-      for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.fillStyle = i % 2 ? '#0f0' : '#fd0'; ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
+      for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.fillStyle = i % 2 ? '#0f0' : '#ff2bd6'; ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
     }
     const why = step(lm, t, w, h, +$('sens').value);
     guide(lm, t, w, h);
@@ -256,6 +257,7 @@ function loop() {
     phase(t);
     if (!aligned && hint) $('phase').textContent = hint;
     else if (why) $('phase').textContent = why;
+    else if (count && t - lastStep >= 1500) $('phase').textContent = 'Pause: keine Bewegung';
     else if (!count) $('phase').textContent = '✓ Perfekt ausgerichtet, los!';
     record(lm, t, w, h);
     if (rec) $('phase').textContent = $('rec').textContent;
