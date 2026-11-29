@@ -47,9 +47,15 @@
   select{font-size:1rem;padding:8px}
   dialog button{width:100%;margin-top:10px;background:var(--bg)}
   small{color:var(--muted);display:block;margin-top:12px;text-align:center}
+  #stage{border:5px solid transparent}
+  #stage.good{border-color:#16a34a}
+  #stage.bad{border-color:#f59e0b}
+  /* vor dem ersten Schritt: größeres Bild zum Ausrichten */
+  .view-number.setup #stage{height:40dvh;width:calc(40dvh * .75)}
+  .view-number.setup #count{font-size:min(30vw,14dvh,140px)}
 </style>
 </head>
-<body class="view-number">
+<body class="view-number setup">
 <div id="app">
   <header><strong>Tippel-Zähler</strong><button id="menu" aria-label="Optionen">⚙</button></header>
   <div id="phase">Bereit</div>
@@ -73,7 +79,7 @@
   <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 8 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 9 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -179,7 +185,7 @@ function record(lm, t, w, h) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 8, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 9, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -195,6 +201,32 @@ $('rec').onclick = () => {
   rec = { from: performance.now() + 5000, frames: [] };
   $('save').hidden = true; $('replay').hidden = true;
 };
+
+// --- Ausrichtungshilfe: gibt den wichtigsten Hinweis zurück ('' = passt) ---
+function align(lm, w, h) {
+  if (!lm) return 'Niemand erkannt';
+  const seen = i => lm[i].visibility > .6 && lm[i].x > .02 && lm[i].x < .98 && lm[i].y > .02;
+  if (![27,28].every(i => seen(i) && lm[i].y < .97)) return 'Füße nicht gut sichtbar';
+  if (![23,24].every(seen)) return 'Hüfte nicht im Bild';
+  if (![25,26].every(seen)) return 'Knie nicht gut sichtbar';
+  const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
+  const size = (len(25,27) + len(26,28)) / 2 / h;
+  if (size > .34) return 'Weiter weg vom Handy';
+  if (size < .17) return 'Näher ans Handy';
+  const mid = (lm[23].x + lm[24].x) / 2;
+  if (mid < .3 || mid > .7) return 'Mehr in die Bildmitte';
+  return '';
+}
+let goodSince = null, badSince = null, aligned = false, hint = '';
+function guide(lm, t, w, h) {
+  const now = align(lm, w, h);
+  if (now) { goodSince = null; badSince ??= t; hint = now; if (t - badSince > 700) aligned = false; }
+  else {
+    badSince = null; goodSince ??= t;
+    if (!aligned && t - goodSince > 1000) { aligned = true; if (!count && !rec) beep(880); }
+  }
+  $('stage').className = aligned ? 'good' : 'bad';
+}
 
 function phase(t) {
   if (!$('interval').checked || !count) { fast = false; $('phase').textContent = 'Zählt'; }
@@ -219,27 +251,31 @@ function loop() {
       for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.fillStyle = i % 2 ? '#0f0' : '#fd0'; ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
     }
     const why = step(lm, t, w, h, +$('sens').value);
+    guide(lm, t, w, h);
     timer(t);
     phase(t);
-    if (why) $('phase').textContent = why;
+    if (!aligned && hint) $('phase').textContent = hint;
+    else if (why) $('phase').textContent = why;
+    else if (!count) $('phase').textContent = '✓ Perfekt ausgerichtet, los!';
     record(lm, t, w, h);
     if (rec) $('phase').textContent = $('rec').textContent;
   }
   stamps = stamps.filter(s => t - s < 5000);
   $('count').textContent = count;
+  document.body.classList.toggle('setup', !count);
   $('info').textContent = stamps.length * 12;
   if (t - fpsT > 1000) { $('fps').textContent = frames; frames = 0; fpsT = t; }
   requestAnimationFrame(loop);
 }
 
 $('start').onclick = async () => {
-  if (running) { running = false; rec?.media?.stop(); rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; document.body.classList.remove('fast'); return; }
+  if (running) { running = false; rec?.media?.stop(); rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; $('stage').className = ''; document.body.classList.remove('fast'); return; }
   try {
     audio ||= new AudioContext(); await audio.resume();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
     await video.play();
     try { await navigator.wakeLock?.request('screen'); } catch {}
-    running = true; tick = null; lo = okSince = null; fast = false;
+    running = true; tick = null; aligned = false; goodSince = badSince = null; lo = okSince = null; fast = false;
     block();
     $('start').textContent = 'Stopp'; loop();
   } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
