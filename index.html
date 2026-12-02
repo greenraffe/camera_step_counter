@@ -81,7 +81,7 @@
   <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 12 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 13 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -182,7 +182,17 @@ function beep(freq, delay = 0) {
 }
 
 // --- Testaufnahme: nur Körperpunkte, kein Bild ---
-let rec = null;
+let rec = null, curLum = 0;
+const lumCtx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+lumCtx.canvas.width = lumCtx.canvas.height = 16;
+function measureLum() {
+  try {
+    lumCtx.drawImage(video, 0, 0, 16, 16);
+    const px = lumCtx.getImageData(0, 0, 16, 16).data; let sum = 0;
+    for (let i = 0; i < px.length; i += 4) sum += .299 * px[i] + .587 * px[i+1] + .114 * px[i+2];
+    curLum = sum / 256;
+  } catch {}
+}
 function record(lm, t, w, h, why) {
   if (!rec || t < rec.from) {
     if (rec) $('rec').textContent = 'Los in ' + Math.ceil((rec.from - t) / 1000) + ' s';
@@ -203,12 +213,12 @@ function record(lm, t, w, h, why) {
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)),
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum),
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 12, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 13, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -227,10 +237,11 @@ $('rec').onclick = () => {
 
 // --- Ausrichtungshilfe: gibt den wichtigsten Hinweis zurück ('' = passt) ---
 function align(lm, w, h) {
-  if (!lm) return 'Niemand erkannt';
+  if (!lm) return 'Niemand erkannt: mehr Licht, Hüfte bis Füße ins Bild';
   const seen = i => lm[i].visibility > .4 && lm[i].x > .02 && lm[i].x < .98 && lm[i].y > .02 && lm[i].y < .98;
   if (![23,24].every(seen)) return 'Hüfte nicht im Bild';
   if (![25,26].every(seen)) return 'Knie nicht im Bild';
+  if ((lm[23].y + lm[24].y) / 2 < .2) return 'Mehr Platz über der Hüfte: Handy nach oben kippen oder weiter weg';
   const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
   const size = (len(23,25) + len(24,26)) / 2 / h;     // Oberschenkellänge im Bild
   if (size > .42) return 'Weiter weg vom Handy';
@@ -265,6 +276,7 @@ function loop() {
   const t = performance.now();
   if (video.currentTime !== videoT) {
     videoT = video.currentTime; frames++;
+    if (rec && frames % 6 === 0) measureLum();
     const lm = landmarker.detectForVideo(video, t).landmarks[0];
     const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
     // Knie: grün = links im Bild, pink = rechts im Bild
@@ -322,7 +334,8 @@ $('reset').onclick = () => { count = 0; stamps = []; elapsed = 0; fast = false; 
 try {
   const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
-  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL($('model').value), delegate }, runningMode: 'VIDEO', numPoses: 1 });
+  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL($('model').value), delegate }, runningMode: 'VIDEO', numPoses: 1,
+    minPoseDetectionConfidence: .3, minPosePresenceConfidence: .3, minTrackingConfidence: .3 });
   landmarker = await make('GPU').catch(() => make('CPU'));
   $('start').disabled = false; $('start').textContent = 'Start';
 } catch (e) { $('start').textContent = 'Laden fehlgeschlagen'; $('phase').textContent = e.message; }
