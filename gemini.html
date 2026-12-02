@@ -16,7 +16,6 @@
       padding-bottom: env(safe-area-inset-bottom);
     }
 
-    /* Oberer Bereich: Ruhiges, klares HUD */
     .header-panel {
       background: #ffffff;
       padding: 10px 16px 6px 16px;
@@ -75,7 +74,6 @@
       margin: 4px 0;
     }
 
-    /* Kamera-Bereich */
     .camera-wrapper {
       position: relative;
       flex: 1;
@@ -101,7 +99,6 @@
       pointer-events: none;
     }
 
-    /* Start-Screen */
     #start_overlay {
       position: absolute;
       inset: 0;
@@ -133,7 +130,6 @@
       box-shadow: none;
     }
 
-    /* Kamera-Pausiert Overlay */
     #paused_overlay {
       position: absolute;
       inset: 0;
@@ -147,7 +143,6 @@
       gap: 10px;
     }
 
-    /* Steuerungs-Leiste unten (kompakt für Chrome) */
     .controls-panel {
       background: #ffffff;
       padding: 10px 14px 12px 14px;
@@ -247,9 +242,9 @@
     <div class="slider-row">
       <div class="slider-label">
         <span>Empfindlichkeit (niedriger = feineres Tippeln)</span>
-        <span id="thresh_label">16%</span>
+        <span id="thresh_label">12%</span>
       </div>
-      <input type="range" id="thresh_slider" min="5" max="55" value="16">
+      <input type="range" id="thresh_slider" min="4" max="55" value="12">
     </div>
 
     <div class="btn-grid">
@@ -267,7 +262,6 @@
     const overlayCanvas = document.getElementById('overlay_canvas');
     const ctx = overlayCanvas.getContext('2d');
 
-    // Offscreen-Canvas für aufgehellte KI-Eingabe & schnelle 60-FPS Pixel-Analyse
     const aiCanvas = document.createElement('canvas');
     const aiCtx = aiCanvas.getContext('2d');
     aiCanvas.width = 320;
@@ -300,30 +294,27 @@
     let lightBoost = true;
     let soundEnabled = true;
 
-    // Timer
     let activeTimeMs = 0;
     let lastFrameTime = 0;
     let lastMovementTime = 0;
     const PAUSE_AFTER_MS = 1800;
 
-    // KI-Wächter mit Hysterese (verhindert kurzes Flackern in dunklen Räumen)
+    // Fehlertolerantere Hysterese gegen kurze KI-Aussetzer
     let legsConfirmed = false;
     let validFrameStreak = 0;
     let lostFrameStreak = 0;
     let lastAiTime = 0;
 
-    // 60-FPS Hybrid-Bewegungs- & Knie-Hub-Sensor
     let prevFrame = null;
-    let lastActiveLeg = null; // 'left' oder 'right' für Wechselzwang
+    let lastActiveLeg = null;
     let lastStepTime = 0;
-    const MIN_STEP_INTERVAL_MS = 115;
+    const MIN_STEP_INTERVAL_MS = 105;
 
     const zoneState = {
       left: { flash: 0, energy: 0, prevKneeY: null },
       right: { flash: 0, energy: 0, prevKneeY: null }
     };
 
-    // Audio
     let audioCtx = null;
     function playTick(pitch = 660) {
       if (!soundEnabled || !audioCtx) return;
@@ -340,7 +331,6 @@
       osc.stop(audioCtx.currentTime + 0.035);
     }
 
-    // 1. KI laden (Lite-Modell mit niedriger Schwelle für dunkle Räume & Teilkörper-Ansicht)
     async function initKI() {
       try {
         const vision = await FilesetResolver.forVisionTasks(
@@ -353,11 +343,11 @@
           },
           runningMode: "VIDEO",
           numPoses: 1,
-          minPoseDetectionConfidence: 0.35,
-          minPosePresenceConfidence: 0.35,
-          minTrackingConfidence: 0.35
+          minPoseDetectionConfidence: 0.25,
+          minPosePresenceConfidence: 0.25,
+          minTrackingConfidence: 0.25
         });
-        loadMsg.textContent = "Stelle deine Beine in die beiden Rahmen (Links & Rechts). Sockenfarbe und Licht werden automatisch ausgeglichen.";
+        loadMsg.textContent = "Stelle deine Beine grob in die beiden Bereiche (Links & Rechts).";
         startBtn.textContent = "Kamera starten";
         startBtn.disabled = false;
       } catch (err) {
@@ -412,15 +402,19 @@
       else startCamera();
     });
 
-    // Zonen-Definition (Normalisierte Koordinaten 0..1 im Rohbild)
-    // Durch CSS-Spiegelung (scaleX(-1)) ist x > 0.5 für den Nutzer LINKS und x < 0.5 RECHTS!
+    // Zonen mit kleinem Puffer zur Mitte hin, damit Beine nicht an der Mittellinie scheitern
     const ZONES = {
-      left:  { xMin: 0.51, xMax: 0.95, yMin: 0.36, yMax: 0.96 },
-      right: { xMin: 0.05, xMax: 0.49, yMin: 0.36, yMax: 0.96 }
+      left:  { xMin: 0.50, xMax: 0.98, yMin: 0.25, yMax: 0.98 },
+      right: { xMin: 0.02, xMax: 0.50, yMin: 0.25, yMax: 0.98 }
     };
 
-    function isInsideZone(pt, z) {
-      return pt.x >= z.xMin && pt.x <= z.xMax && pt.y >= z.yMin && pt.y <= z.yMax;
+    function isInsideZone(pt, z, pad = 0.06) {
+      return (
+        pt.x >= z.xMin - pad &&
+        pt.x <= z.xMax + pad &&
+        pt.y >= z.yMin - pad &&
+        pt.y <= z.yMax + pad
+      );
     }
 
     function loop(now) {
@@ -429,10 +423,10 @@
       lastFrameTime = now;
 
       if (video.readyState >= 2) {
-        // 1. Pre-Brightening für die KI (hilft enorm in dunkleren Räumen!)
-        if (now - lastAiTime > 55) { // ~18 KI-Checks/Sekunde reichen völlig und sparen Akku
+        if (now - lastAiTime > 45) {
           lastAiTime = now;
-          aiCtx.filter = lightBoost ? 'brightness(1.55) contrast(1.3)' : 'brightness(1.15) contrast(1.1)';
+          // Sanfte Aufhellung ohne Kontrast-Clipping
+          aiCtx.filter = lightBoost ? 'brightness(1.25) contrast(1.1)' : 'brightness(1.05)';
           aiCtx.drawImage(video, 0, 0, aiCanvas.width, aiCanvas.height);
 
           const results = poseLandmarker.detectForVideo(aiCanvas, now);
@@ -440,45 +434,42 @@
 
           if (results.landmarks && results.landmarks.length > 0) {
             const lm = results.landmarks[0];
-            // Nur noch Knie prüfen (25 = links, 26 = rechts)!
-            // Schwarze Socken auf dunklem Teppich bei den Knöcheln stören dadurch nicht mehr.
-            const k1 = lm[25];
-            const k2 = lm[26];
+            // Knie (25, 26) und als Ersatz/Ergänzung Knöchel (27, 28) prüfen
+            const candidates = [lm[25], lm[26], lm[27], lm[28]].filter(
+              p => p && (p.visibility ?? 0.5) > 0.15
+            );
 
-            if (k1 && k2 && (k1.visibility ?? 0.5) > 0.3 && (k2.visibility ?? 0.5) > 0.3) {
-              // Prüfen, ob jeweils ein Knie in der linken und eins in der rechten Box liegt
-              const inLeft  = isInsideZone(k1, ZONES.left)  || isInsideZone(k2, ZONES.left);
-              const inRight = isInsideZone(k1, ZONES.right) || isInsideZone(k2, ZONES.right);
+            const leftPts  = candidates.filter(p => isInsideZone(p, ZONES.left));
+            const rightPts = candidates.filter(p => isInsideZone(p, ZONES.right));
 
-              if (inLeft && inRight) {
-                frameValid = true;
-                // Knie-Positionen für zusätzlichen Hub-Schwenk speichern
-                const leftKnee  = isInsideZone(k1, ZONES.left) ? k1 : k2;
-                const rightKnee = isInsideZone(k1, ZONES.right) ? k1 : k2;
+            // Gültig, wenn beide Seiten erkannt wurden oder bereits bestätigt war und eine Seite noch aktiv ist
+            if ((leftPts.length > 0 && rightPts.length > 0) || (legsConfirmed && (leftPts.length > 0 || rightPts.length > 0))) {
+              frameValid = true;
 
-                if (zoneState.left.prevKneeY !== null) {
-                  const liftL = Math.max(0, (zoneState.left.prevKneeY - leftKnee.y) * 900);
-                  zoneState.left.energy = Math.max(zoneState.left.energy, liftL);
-                }
-                if (zoneState.right.prevKneeY !== null) {
-                  const liftR = Math.max(0, (zoneState.right.prevKneeY - rightKnee.y) * 900);
-                  zoneState.right.energy = Math.max(zoneState.right.energy, liftR);
-                }
-                zoneState.left.prevKneeY = leftKnee.y;
-                zoneState.right.prevKneeY = rightKnee.y;
+              const leftKnee  = lm[25] && isInsideZone(lm[25], ZONES.left) ? lm[25] : (leftPts[0] || null);
+              const rightKnee = lm[26] && isInsideZone(lm[26], ZONES.right) ? lm[26] : (rightPts[0] || null);
+
+              if (leftKnee && zoneState.left.prevKneeY !== null) {
+                const liftL = Math.max(0, (zoneState.left.prevKneeY - leftKnee.y) * 950);
+                zoneState.left.energy = Math.max(zoneState.left.energy, liftL);
               }
+              if (rightKnee && zoneState.right.prevKneeY !== null) {
+                const liftR = Math.max(0, (zoneState.right.prevKneeY - rightKnee.y) * 950);
+                zoneState.right.energy = Math.max(zoneState.right.energy, liftR);
+              }
+              zoneState.left.prevKneeY = leftKnee ? leftKnee.y : null;
+              zoneState.right.prevKneeY = rightKnee ? rightKnee.y : null;
             }
           }
 
-          // Hysterese-Wächter: erst nach 3 Treffern aktivieren, erst nach 8 Aussetzern sperren
           if (frameValid) {
             validFrameStreak++;
             lostFrameStreak = 0;
-            if (validFrameStreak >= 3) legsConfirmed = true;
+            if (validFrameStreak >= 2) legsConfirmed = true;
           } else {
             lostFrameStreak++;
             validFrameStreak = 0;
-            if (lostFrameStreak >= 8) {
+            if (lostFrameStreak >= 12) {
               legsConfirmed = false;
               zoneState.left.prevKneeY = null;
               zoneState.right.prevKneeY = null;
@@ -486,8 +477,7 @@
           }
         }
 
-        // 2. Schnelle 60-FPS Frame-zu-Frame Differenz in beiden Zonen (für schnelles Tippeln)
-        procCtx.filter = lightBoost ? 'brightness(1.4) contrast(1.25)' : 'none';
+        procCtx.filter = lightBoost ? 'brightness(1.2) contrast(1.12)' : 'none';
         procCtx.drawImage(video, 0, 0, PROC_W, PROC_H);
         const currFrame = procCtx.getImageData(0, 0, PROC_W, PROC_H).data;
 
@@ -495,13 +485,11 @@
           const motionL = computeZoneMotion(currFrame, prevFrame, ZONES.left);
           const motionR = computeZoneMotion(currFrame, prevFrame, ZONES.right);
 
-          // Glätten & mit Knie-Hub kombinieren
-          zoneState.left.energy  = zoneState.left.energy * 0.45 + motionL * 0.55;
-          zoneState.right.energy = zoneState.right.energy * 0.45 + motionR * 0.55;
+          zoneState.left.energy  = zoneState.left.energy * 0.35 + motionL * 0.65;
+          zoneState.right.energy = zoneState.right.energy * 0.35 + motionR * 0.65;
         }
         prevFrame = new Uint8ClampedArray(currFrame);
 
-        // 3. Zähl-Logik (nur aktiv, wenn KI-Wächter beide Knie im Raster bestätigt!)
         if (legsConfirmed) {
           statusBadge.textContent = '✅ Bereit zum Zählen';
           statusBadge.classList.add('ready');
@@ -509,12 +497,11 @@
           evaluateSide('left', now, 620);
           evaluateSide('right', now, 740);
         } else {
-          statusBadge.textContent = '🚫 Knie ins Raster stellen';
+          statusBadge.textContent = '🚫 Beine ins Raster stellen';
           statusBadge.classList.remove('ready');
           lastActiveLeg = null;
         }
 
-        // 4. Smart-Timer
         if (legsConfirmed && (now - lastMovementTime < PAUSE_AFTER_MS) && stepCount > 0) {
           activeTimeMs += dt;
           timerDisplay.classList.remove('paused');
@@ -523,7 +510,6 @@
         }
         updateTimerText();
 
-        // 5. Ruhiges Overlay zeichnen (ohne zappelnde Skelett-Linien!)
         drawCleanOverlay();
       }
 
@@ -544,22 +530,22 @@
           const d = Math.abs(curr[idx] - prev[idx]) +
                     Math.abs(curr[idx + 1] - prev[idx + 1]) +
                     Math.abs(curr[idx + 2] - prev[idx + 2]);
-          if (d > 28) sum += d / 3;
+          if (d > 20) sum += d / 3;
           count++;
         }
       }
-      return Math.min(100, (sum / Math.max(1, count)) * 3.2);
+      return Math.min(100, (sum / Math.max(1, count)) * 3.8);
     }
 
     function evaluateSide(side, now, pitch) {
       const st = zoneState[side];
       const otherSide = side === 'left' ? 'right' : 'left';
 
-      // Wechselzwang + Schwellenwert: zählt nur, wenn dieses Bein über der Schwelle liegt
-      // UND deutlich aktiver ist als das Standbein (verhindert Mitwackeln der Hüfte)
+      // Erlaubt Wechsel des Beins sobald das aktive Bein deutlich mehr Bewegung hat
+      // oder das andere Bein klar dominiert
       if (
         st.energy >= threshold &&
-        st.energy > zoneState[otherSide].energy * 1.15 &&
+        st.energy > zoneState[otherSide].energy * 1.05 &&
         lastActiveLeg !== side &&
         (now - lastStepTime > MIN_STEP_INTERVAL_MS)
       ) {
@@ -595,7 +581,6 @@
       const w = (z.xMax - z.xMin) * W;
       const h = (z.yMax - z.yMin) * H;
 
-      // Dezente Füllung beim Schritt-Impuls
       if (legsConfirmed) {
         ctx.fillStyle = `rgba(16, 185, 129, ${0.05 + st.flash * 0.35})`;
       } else {
@@ -603,14 +588,12 @@
       }
       ctx.fillRect(x, y, w, h);
 
-      // Ruhiger Rahmen (Grün = Knie erkannt, Rot = Knie fehlt)
       ctx.lineWidth = st.flash > 0.1 ? 5 : 3;
       ctx.strokeStyle = legsConfirmed
         ? (st.flash > 0.1 ? '#34d399' : 'rgba(16, 185, 129, 0.85)')
         : 'rgba(239, 68, 68, 0.85)';
       ctx.strokeRect(x, y, w, h);
 
-      // Beschriftung ungespiegelt
       ctx.save();
       ctx.translate(x + w / 2, y + 26);
       ctx.scale(-1, 1);
@@ -628,7 +611,6 @@
       timerDisplay.textContent = `⏱ ${mins}:${secs}`;
     }
 
-    // UI Events
     threshSlider.addEventListener('input', (e) => {
       threshold = parseInt(e.target.value, 10);
       threshLabel.textContent = threshold + '%';
