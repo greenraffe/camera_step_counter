@@ -73,6 +73,7 @@
   <label>Dunkles Design <input type="checkbox" id="dark"></label>
   <label>Intervall: 20 s normal, 10 s schnell <input type="checkbox" id="interval"></label>
   <label>Ton bei Ausrichtung <input type="checkbox" id="sound" checked></label>
+  <label>Pause, wenn das Handy gedreht wird <input type="checkbox" id="motion" checked></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
   <label>Erkennung <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
@@ -80,7 +81,7 @@
   <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 11 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 12 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -91,38 +92,55 @@ const MODEL = m => `https://storage.googleapis.com/mediapipe-models/pose_landmar
 
 // --- Zähllogik: jeder Wechsel zwischen linkem und rechtem Knie ist ein Schritt ---
 let count = 0, side = 0, lo = null, hi = 0, lastT = 0, lastStep = 0, stamps = [];
-let last3 = [], base = 0;              // base = Wert im ruhigen Stand
+let last3 = [], base = 0;   // base = Ruhewert der Kniedifferenz
 function process(raw, t, thr) {        // raw = Höhenunterschied der Knie
   const fresh = lo === null || t - lastT > 500;
   if (fresh) last3 = [];
   last3 = [...last3, raw].slice(-3);   // Median: einzelne Sprünge fallen weg
   const d = [...last3].sort((a, b) => a - b)[last3.length >> 1];
   if (fresh) { lo = hi = base = d; side = 0; }
-  base += (d - base) * Math.min(1, (t - lastT) / 3000);
+  const dt = Math.max(0, t - lastT);
   lastT = t;
   if (side && t - lastStep > 1200) { side = 0; lo = hi = d; }   // nach einer Pause neu beginnen
+  // Der Ruhewert folgt langsam der Bewegungsmitte; ein einzelner großer Ausschlag zieht ihn nur begrenzt mit
+  base += (Math.min(base + thr, Math.max(base - thr, d)) - base) * Math.min(1, dt / 3000);
   lo = Math.min(lo, d); hi = Math.max(hi, d);
   // Das andere Knie muss wirklich höher sein; bloßes Absetzen zählt nicht
-  const next = side <= 0 && d - lo > thr && d - base > thr * .3 ? 1
-             : side >= 0 && hi - d > thr && base - d > thr * .3 ? -1 : 0;
-  if (next && t - lastStep > 100) {
+  const next = side <= 0 && d - lo > thr && d - base > thr * .4 ? 1
+             : side >= 0 && hi - d > thr && base - d > thr * .4 ? -1 : 0;
+  if (next && t - lastStep > 150) {
     side = next; lo = hi = d; lastStep = t; count++; stamps.push(t);
   }
 }
-let scale = 0, okSince = null, blockedUntil = 0;
+const REASONS = ['', 'Handy wird bewegt …', 'Hüfte und Knie nicht im Bild', 'Aufrecht, mit Abstand hinstellen', "Gleich geht's los …"];
+let scale = 0, okSince = null, blockedUntil = 0, lastGood = -1e9, swapped = false;
+// Die beiden Knie, das linke im Bild zuerst. Die Zuordnung wechselt nur, wenn sie eindeutig ist;
+// so zählt es nicht mit, wenn die Erkennung links und rechts kurz vertauscht.
+function pair(lm) {
+  const dx = lm[25].x - lm[26].x;
+  if (Math.abs(dx) > .03) swapped = dx > 0;
+  return swapped ? [lm[26], lm[25]] : [lm[25], lm[26]];
+}
 // Gibt zurück, warum gerade nicht gezählt wird ('' = es wird gezählt)
 function step(lm, t, w, h, sens) {
-  const stop = why => { okSince = null; lo = null; return why; };
-  if (t < blockedUntil) return stop('Handy wird bewegt …');
-  if (!lm || ![23,24,25,26,27,28].every(i => lm[i].visibility > .6)) return stop('Beine nicht im Bild');
-  const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
-  const shin = (len(25,27) + len(26,28)) / 2;
-  const standing = [0,1].every(i => lm[23+i].y < lm[25+i].y && lm[25+i].y < lm[27+i].y);
-  if (!standing || shin < .08*h || shin > .4*h) return stop('Aufrecht, mit Abstand hinstellen');
-  if (okSince === null) { okSince = t; scale = shin; }
-  scale += (shin - scale) * .03;
-  if (t - okSince < 1500) return 'Gleich geht\'s los …';
-  process((lm[25].y - lm[26].y) * h / scale, t, .23 - sens * .012);
+  const stop = i => { okSince = null; lo = null; return REASONS[i]; };
+  if (t < blockedUntil) return stop(1);
+  // Gebraucht werden nur Hüfte und Knie, die Füße spielen keine Rolle
+  let bad = 0, thigh = 0;
+  if (!lm || ![23,24,25,26].every(i => lm[i].visibility > .4)) bad = 2;
+  else {
+    const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
+    thigh = (len(23,25) + len(24,26)) / 2;
+    if (lm[23].y > lm[25].y || lm[24].y > lm[26].y || thigh < .08*h || thigh > .5*h) bad = 3;
+  }
+  // Kurze Aussetzer (bis 0,6 s) überbrücken, statt alles zurückzusetzen
+  if (bad) return okSince !== null && t - lastGood < 600 ? '' : stop(bad);
+  lastGood = t;
+  if (okSince === null) { okSince = t; scale = thigh; }
+  scale += (thigh - scale) * .03;
+  if (t - okSince < 1000) return REASONS[4];
+  const [a, b] = pair(lm);
+  process((a.y - b.y) * h / scale, t, .23 - sens * .012);
   return '';
 }
 
@@ -135,7 +153,7 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'model', 'sound']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'model', 'sound', 'motion']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
@@ -165,7 +183,7 @@ function beep(freq, delay = 0) {
 
 // --- Testaufnahme: nur Körperpunkte, kein Bild ---
 let rec = null;
-function record(lm, t, w, h) {
+function record(lm, t, w, h, why) {
   if (!rec || t < rec.from) {
     if (rec) $('rec').textContent = 'Los in ' + Math.ceil((rec.from - t) / 1000) + ' s';
     return;
@@ -185,12 +203,12 @@ function record(lm, t, w, h) {
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count,
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)),
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 11, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 12, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -210,22 +228,21 @@ $('rec').onclick = () => {
 // --- Ausrichtungshilfe: gibt den wichtigsten Hinweis zurück ('' = passt) ---
 function align(lm, w, h) {
   if (!lm) return 'Niemand erkannt';
-  const seen = i => lm[i].visibility > .6 && lm[i].x > .02 && lm[i].x < .98 && lm[i].y > .02;
-  if (![27,28].every(i => seen(i) && lm[i].y < .97)) return 'Füße nicht gut sichtbar';
+  const seen = i => lm[i].visibility > .4 && lm[i].x > .02 && lm[i].x < .98 && lm[i].y > .02 && lm[i].y < .98;
   if (![23,24].every(seen)) return 'Hüfte nicht im Bild';
-  if (![25,26].every(seen)) return 'Knie nicht gut sichtbar';
+  if (![25,26].every(seen)) return 'Knie nicht im Bild';
   const len = (k, a) => Math.hypot((lm[k].x-lm[a].x)*w, (lm[k].y-lm[a].y)*h);
-  const size = (len(25,27) + len(26,28)) / 2 / h;
-  if (size > .34) return 'Weiter weg vom Handy';
-  if (size < .17) return 'Näher ans Handy';
+  const size = (len(23,25) + len(24,26)) / 2 / h;     // Oberschenkellänge im Bild
+  if (size > .42) return 'Weiter weg vom Handy';
+  if (size < .12) return 'Näher ans Handy';
   const mid = (lm[23].x + lm[24].x) / 2;
-  if (mid < .3 || mid > .7) return 'Mehr in die Bildmitte';
+  if (mid < .25 || mid > .75) return 'Mehr in die Bildmitte';
   return '';
 }
 let goodSince = null, badSince = null, aligned = false, hint = '';
 function guide(lm, t, w, h) {
   const now = align(lm, w, h);
-  if (now) { goodSince = null; badSince ??= t; hint = now; if (t - badSince > 700) aligned = false; }
+  if (now) { goodSince = null; badSince ??= t; hint = now; if (t - badSince > 1500) aligned = false; }
   else {
     badSince = null; goodSince ??= t;
     if (!aligned && t - goodSince > 1000) { aligned = true; if (!count && !rec && $('sound').checked) beep(880); }
@@ -250,10 +267,12 @@ function loop() {
     videoT = video.currentTime; frames++;
     const lm = landmarker.detectForVideo(video, t).landmarks[0];
     const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
-    // 25/26 Knie, 27/28 Knöchel
+    // Knie: grün = links im Bild, pink = rechts im Bild
     if (lm) {
-      ctx.fillStyle = '#0f0';
-      for (const i of [25,26,27,28]) if (lm[i].visibility > .6) { ctx.fillStyle = i % 2 ? '#0f0' : '#ff2bd6'; ctx.beginPath(); ctx.arc(lm[i].x*w, lm[i].y*h, w/60, 0, 7); ctx.fill(); }
+      const [ka, kb] = pair(lm);
+      for (const [q, c] of [[ka, '#0f0'], [kb, '#ff2bd6']]) if (q.visibility > .4) {
+        ctx.fillStyle = c; ctx.beginPath(); ctx.arc(q.x*w, q.y*h, w/45, 0, 7); ctx.fill();
+      }
     }
     const why = step(lm, t, w, h, +$('sens').value);
     guide(lm, t, w, h);
@@ -263,7 +282,7 @@ function loop() {
     else if (why) $('phase').textContent = why;
     else if (count && t - lastStep >= 1500) $('phase').textContent = 'Pause: keine Bewegung';
     else if (!count) $('phase').textContent = '✓ Perfekt ausgerichtet, los!';
-    record(lm, t, w, h);
+    record(lm, t, w, h, why);
     if (rec) $('phase').textContent = $('rec').textContent;
   }
   stamps = stamps.filter(s => t - s < 5000);
@@ -289,9 +308,12 @@ $('start').onclick = async () => {
 // Berührung oder Bewegung des Handys: kurz nicht zählen
 const block = () => { blockedUntil = performance.now() + 2000; };
 addEventListener('pointerdown', block);
+let rotHits = 0;
 addEventListener('devicemotion', e => {
-  const a = e.acceleration, r = e.rotationRate;
-  if ((a && Math.hypot(a.x, a.y, a.z) > 1) || (r && Math.hypot(r.alpha, r.beta, r.gamma) > 12)) block();
+  if (!$('motion').checked) return;
+  const r = e.rotationRate, rot = r ? Math.hypot(r.alpha, r.beta, r.gamma) : 0;
+  rotHits = rot > 45 ? rotHits + 1 : 0;       // Erschütterungen des Bodens reichen nicht
+  if (rotHits >= 3) blockedUntil = Math.max(blockedUntil, performance.now() + 1500);
 });
 
 $('reset').onclick = () => { count = 0; stamps = []; elapsed = 0; fast = false; document.body.classList.remove('fast');
