@@ -4,35 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>KI Tippel- & Schrittzähler</title>
-  <!-- Google MediaPipe Pose Libraries -->
-  <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
-  <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
-  <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: #111; color: #fff; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
     
-    /* Video & Canvas Container */
     .camera-container { position: relative; flex: 1; width: 100%; background: #000; display: flex; justify-content: center; align-items: center; overflow: hidden; }
-    video { display: none; }
-    canvas { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); /* Spiegelung für Frontkamera */ }
+    video { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    canvas { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; }
 
-    /* Overlay Zähler oben */
-    .hud-top { position: absolute; top: 15px; left: 15px; right: 15px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
-    .counter-box { background: rgba(0, 0, 0, 0.75); border: 2px solid #00e676; border-radius: 16px; padding: 10px 20px; text-align: center; backdrop-filter: blur(5px); }
-    .counter-label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #aaa; }
-    .counter-value { font-size: 48px; font-weight: 800; color: #00e676; line-height: 1.1; }
-    
-    .status-badge { background: rgba(0,0,0,0.75); padding: 8px 12px; border-radius: 12px; font-size: 13px; color: #ffeb3b; }
+    /* Start-Overlay */
+    #start_overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.88); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 20; padding: 24px; text-align: center; }
+    #start_btn { background: #00e676; color: #000; font-size: 20px; padding: 16px 32px; border: none; border-radius: 14px; font-weight: bold; cursor: pointer; margin-top: 18px; }
+    #start_btn:disabled { background: #555; color: #aaa; cursor: wait; }
+
+    /* HUD oben */
+    .hud-top { position: absolute; top: 15px; left: 15px; right: 15px; display: flex; justify-content: space-between; align-items: flex-start; z-index: 10; pointer-events: none; gap: 10px; }
+    .counter-box { background: rgba(0, 0, 0, 0.75); border: 2px solid #00e676; border-radius: 16px; padding: 10px 18px; text-align: center; }
+    .counter-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #aaa; }
+    .counter-value { font-size: 46px; font-weight: 800; color: #00e676; line-height: 1.1; }
+    .status-badge { background: rgba(0,0,0,0.8); padding: 8px 12px; border-radius: 12px; font-size: 13px; color: #ffeb3b; max-width: 55%; text-align: right; }
 
     /* Steuerung unten */
     .controls { background: #1c1c1e; padding: 15px; border-top: 1px solid #333; z-index: 10; }
     .slider-group { margin-bottom: 12px; }
     .slider-header { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; color: #ccc; }
     input[type="range"] { width: 100%; accent-color: #00e676; }
-    
     .btn-row { display: flex; gap: 10px; }
-    button { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; }
+    .ctrl-btn { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; }
     .btn-reset { background: #ff5252; color: white; }
     .btn-sound { background: #2c2c2e; color: white; border: 1px solid #444; }
     .btn-sound.active { background: #00e676; color: #000; border-color: #00e676; }
@@ -41,63 +39,73 @@
 <body>
 
   <div class="camera-container">
-    <video id="input_video" playsinline></video>
+    <video id="input_video" playsinline muted></video>
     <canvas id="output_canvas"></canvas>
+
+    <div id="start_overlay">
+      <h2>KI Tippel-Zähler</h2>
+      <p style="color: #ccc; margin-top: 10px; font-size: 14px; line-height: 1.4;" id="load_msg">Lade KI-Modell...</p>
+      <button id="start_btn" disabled>Bitte warten...</button>
+    </div>
 
     <div class="hud-top">
       <div class="counter-box">
-        <div class="counter-label">Tippler / Schritte</div>
+        <div class="counter-label">Tippler</div>
         <div class="counter-value" id="step_count">0</div>
       </div>
-      <div class="status-badge" id="status_text">Lade KI-Modell...</div>
+      <div class="status-badge" id="status_text">Bereit</div>
     </div>
   </div>
 
   <div class="controls">
     <div class="slider-group">
       <div class="slider-header">
-        <span>Empfindlichkeit (für flaches Tippeln niedrig lassen)</span>
+        <span>Empfindlichkeit (niedrig = flaches Tippeln)</span>
         <span id="thresh_val">0.018</span>
       </div>
-      <!-- Niedriger Wert = erkennt schon kleinste Knie-/Beinbewegungen -->
       <input type="range" id="threshold_slider" min="0.005" max="0.060" step="0.001" value="0.018">
     </div>
 
     <div class="btn-row">
-      <button class="btn-sound active" id="sound_btn">🔊 Klick-Ton: AN</button>
-      <button class="btn-reset" id="reset_btn">Zurücksetzen</button>
+      <button class="ctrl-btn btn-sound active" id="sound_btn">🔊 Ton: AN</button>
+      <button class="ctrl-btn btn-reset" id="reset_btn">Reset</button>
     </div>
   </div>
 
-  <script>
-    const videoElement = document.getElementById('input_video');
-    const canvasElement = document.getElementById('output_canvas');
-    const canvasCtx = canvasElement.getContext('2d');
+  <script type="module">
+    import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const video = document.getElementById('input_video');
+    const canvas = document.getElementById('output_canvas');
+    const ctx = canvas.getContext('2d');
     const stepCountEl = document.getElementById('step_count');
     const statusTextEl = document.getElementById('status_text');
+    const startOverlay = document.getElementById('start_overlay');
+    const startBtn = document.getElementById('start_btn');
+    const loadMsg = document.getElementById('load_msg');
     const thresholdSlider = document.getElementById('threshold_slider');
     const threshValEl = document.getElementById('thresh_val');
-    const resetBtn = document.getElementById('reset_btn');
-    const soundBtn = document.getElementById('sound_btn');
+
+    let poseLandmarker = null;
+    let isRunning = false;
+    let lastVideoTime = -1;
 
     let stepCount = 0;
     let soundEnabled = true;
-    
-    // Logik-Variablen für schnelles Tippeln
-    let activeLeg = null; // 'left' oder 'right'
+    let activeLeg = null;
     let lastStepTime = 0;
-    const MIN_STEP_INTERVAL_MS = 140; // Erlaubt bis zu ~7 Schritte/Sekunde (sehr schnelles Tippeln), verhindert Doppelzählung
+    const MIN_STEP_INTERVAL_MS = 130;
     let threshold = parseFloat(thresholdSlider.value);
 
-    // Web Audio API für verzögerungsfreies Klicken bei schnellen Schritten
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // Audio Setup
+    let audioCtx = null;
     function playClick() {
-      if (!soundEnabled) return;
+      if (!soundEnabled || !audioCtx) return;
       if (audioCtx.state === 'suspended') audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(650, audioCtx.currentTime);
       gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
       osc.connect(gain);
@@ -106,129 +114,138 @@
       osc.stop(audioCtx.currentTime + 0.04);
     }
 
-    // Event Listener UI
+    // 1. Modernes MediaPipe Modell laden
+    async function initModel() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numPoses: 1
+        });
+        loadMsg.textContent = "KI bereit! Stelle das Handy so auf, dass deine Beine sichtbar sind.";
+        startBtn.textContent = "Kamera starten";
+        startBtn.disabled = false;
+      } catch (err) {
+        loadMsg.textContent = "Fehler beim Laden der KI: " + err.message;
+        loadMsg.style.color = "#ff5252";
+      }
+    }
+
+    // 2. Kamera per Klick starten
+    startBtn.addEventListener('click', async () => {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        video.addEventListener('loadeddata', () => {
+          startOverlay.style.display = 'none';
+          isRunning = true;
+          predictLoop();
+        });
+        await video.play();
+      } catch (err) {
+        loadMsg.textContent = "Kamera-Zugriff verweigert oder kein HTTPS! (" + err.name + ")";
+        loadMsg.style.color = "#ff5252";
+      }
+    });
+
+    // 3. Erkennungsschleife
+    function predictLoop() {
+      if (!isRunning) return;
+
+      if (video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const results = poseLandmarker.detectForVideo(video, performance.now());
+
+        if (results.landmarks && results.landmarks.length > 0) {
+          const lm = results.landmarks[0];
+          const leftKnee = lm[25];
+          const rightKnee = lm[26];
+          const leftAnkle = lm[27];
+          const rightAnkle = lm[28];
+
+          if (leftKnee.visibility > 0.5 && rightKnee.visibility > 0.5) {
+            statusTextEl.textContent = "✅ Beine erkannt";
+            statusTextEl.style.color = "#00e676";
+
+            const leftY = (leftKnee.y * 0.7) + (leftAnkle.y * 0.3);
+            const rightY = (rightKnee.y * 0.7) + (rightAnkle.y * 0.3);
+            const diff = rightY - leftY;
+            const now = Date.now();
+
+            if (now - lastStepTime > MIN_STEP_INTERVAL_MS) {
+              if (diff > threshold && activeLeg !== 'left') {
+                activeLeg = 'left';
+                registerStep(now);
+              } else if (diff < -threshold && activeLeg !== 'right') {
+                activeLeg = 'right';
+                registerStep(now);
+              }
+            }
+
+            drawPoint(leftKnee, activeLeg === 'left' ? '#00e676' : '#ffffff');
+            drawPoint(rightKnee, activeLeg === 'right' ? '#00e676' : '#ffffff');
+            drawPoint(leftAnkle, '#00b0ff');
+            drawPoint(rightAnkle, '#00b0ff');
+          } else {
+            statusTextEl.textContent = "⚠️ Beine ins Bild";
+            statusTextEl.style.color = "#ffeb3b";
+          }
+        }
+      }
+      requestAnimationFrame(predictLoop);
+    }
+
+    function registerStep(now) {
+      stepCount++;
+      lastStepTime = now;
+      stepCountEl.textContent = stepCount;
+      playClick();
+    }
+
+    function drawPoint(lm, color) {
+      ctx.beginPath();
+      ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 9, 0, 2 * Math.PI);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#000";
+      ctx.stroke();
+    }
+
+    // UI Controls
     thresholdSlider.addEventListener('input', (e) => {
       threshold = parseFloat(e.target.value);
       threshValEl.textContent = threshold.toFixed(3);
     });
 
-    resetBtn.addEventListener('click', () => {
+    document.getElementById('reset_btn').addEventListener('click', () => {
       stepCount = 0;
       stepCountEl.textContent = '0';
       activeLeg = null;
     });
 
+    const soundBtn = document.getElementById('sound_btn');
     soundBtn.addEventListener('click', () => {
       soundEnabled = !soundEnabled;
-      soundBtn.textContent = soundEnabled ? '🔊 Klick-Ton: AN' : '🔇 Klick-Ton: AUS';
+      soundBtn.textContent = soundEnabled ? '🔊 Ton: AN' : '🔇 Ton: AUS';
       soundBtn.classList.toggle('active', soundEnabled);
     });
 
-    // KI-Ergebnisverarbeitung
-    function onResults(results) {
-      canvasElement.width = videoElement.videoWidth;
-      canvasElement.height = videoElement.videoHeight;
-
-      canvasCtx.save();
-      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
-      canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
-
-      if (results.poseLandmarks) {
-        const lm = results.poseLandmarks;
-        // Indizes: 23=Linke Hüfte, 24=Rechte Hüfte, 25=Linkes Knie, 26=Rechtes Knie, 27=Linker Knöchel, 28=Rechter Knöchel
-        const leftKnee = lm[25];
-        const rightKnee = lm[26];
-        const leftAnkle = lm[27];
-        const rightAnkle = lm[28];
-
-        // Prüfen, ob Beine/Knie gut im Bild sichtbar sind
-        if (leftKnee.visibility > 0.5 && rightKnee.visibility > 0.5) {
-          statusTextEl.textContent = '✅ Beine erkannt';
-          statusTextEl.style.color = '#00e676';
-
-          // Wir kombinieren Knie- und Knöchelhöhe (Y-Achse: kleinerer Wert = weiter oben im Bild)
-          // Bei flachem Tippeln bewegt sich das Knie am deutlichsten vor/hoch
-          const leftY = (leftKnee.y * 0.7) + (leftAnkle.y * 0.3);
-          const rightY = (rightKnee.y * 0.7) + (rightAnkle.y * 0.3);
-
-          // Differenz zwischen linkem und rechtem Bein berechnen
-          // Positiv = Linkes Bein ist höher als rechtes Bein
-          const diff = rightY - leftY;
-          const now = Date.now();
-
-          if (now - lastStepTime > MIN_STEP_INTERVAL_MS) {
-            if (diff > threshold && activeLeg !== 'left') {
-              activeLeg = 'left';
-              registerStep(now);
-            } else if (diff < -threshold && activeLeg !== 'right') {
-              activeLeg = 'right';
-              registerStep(now);
-            }
-          }
-
-          // Bein-Punkte visuell einzeichnen zur Kontrolle
-          drawPoint(leftKnee, activeLeg === 'left' ? '#00e676' : '#ffffff');
-          drawPoint(rightKnee, activeLeg === 'right' ? '#00e676' : '#ffffff');
-          drawPoint(leftAnkle, '#00b0ff');
-          drawPoint(rightAnkle, '#00b0ff');
-
-        } else {
-          statusTextEl.textContent = '⚠️ Bitte Beine/Knie ins Bild';
-          statusTextEl.style.color = '#ffeb3b';
-        }
-      }
-      canvasCtx.restore();
-    }
-
-    function registerStep(timestamp) {
-      stepCount++;
-      lastStepTime = timestamp;
-      stepCountEl.textContent = stepCount;
-      playClick();
-    }
-
-    function drawPoint(landmark, color) {
-      const x = landmark.x * canvasElement.width;
-      const y = landmark.y * canvasElement.height;
-      canvasCtx.beginPath();
-      canvasCtx.arc(x, y, 10, 0, 2 * Math.PI);
-      canvasCtx.fillStyle = color;
-      canvasCtx.fill();
-      canvasCtx.lineWidth = 3;
-      canvasCtx.strokeStyle = '#000';
-      canvasCtx.stroke();
-    }
-
-    // MediaPipe Pose initialisieren (modelComplexity: 0 = Schnellster Modus für hohe FPS beim Tippeln!)
-    const pose = new Pose({
-      locateFile: (file) => `https://jsdelivr.net{file}`
-    });
-
-    pose.setOptions({
-      modelComplexity: 0, // Lite-Modell für maximale Geschwindigkeit auf dem Handy
-      smoothLandmarks: true,
-      enableSegmentation: false,
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5
-    });
-
-    pose.onResults(onResults);
-
-    // Frontkamera starten
-    const camera = new Camera(videoElement, {
-      onFrame: async () => {
-        await pose.send({ image: videoElement });
-      },
-      facingMode: 'user', // Frontkamera erzwingen
-      width: 640,
-      height: 480
-    });
-
-    camera.start().catch(err => {
-      statusTextEl.textContent = '❌ Kamera-Fehler (HTTPS nötig!)';
-      statusTextEl.style.color = '#ff5252';
-      console.error(err);
-    });
+    initModel();
   </script>
 </body>
 </html>
