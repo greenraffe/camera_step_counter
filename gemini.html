@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>KI-Wächter & Dual-Zone Tippel-Zähler</title>
+  <title>Tippel-Zähler Pro</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body {
-      background: #f4f6f8;
-      color: #111827;
+      background: #f8fafc;
+      color: #0f172a;
       display: flex;
       flex-direction: column;
       height: 100dvh;
@@ -16,16 +16,14 @@
       padding-bottom: env(safe-area-inset-bottom);
     }
 
-    /* Oberer Bereich: Riesiger Zähler + Timer + KI-Status */
+    /* Oberer Bereich: Ruhiges, klares HUD */
     .header-panel {
       background: #ffffff;
-      padding: 10px 16px;
-      border-bottom: 1px solid #e5e7eb;
+      padding: 10px 16px 6px 16px;
+      border-bottom: 1px solid #e2e8f0;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
       z-index: 10;
     }
 
@@ -34,37 +32,32 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
       margin-bottom: 2px;
     }
 
     .timer-pill {
-      background: #eef2ff;
+      background: #eff6ff;
       color: #1d4ed8;
       padding: 5px 12px;
       border-radius: 20px;
-      font-variant-numeric: tabular-nums;
-      font-weight: 700;
       font-size: 14px;
-      white-space: nowrap;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
     }
 
     .timer-pill.paused {
-      background: #f3f4f6;
-      color: #6b7280;
+      background: #f1f5f9;
+      color: #64748b;
     }
 
     .status-pill {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 700;
-      padding: 5px 10px;
+      padding: 5px 12px;
       border-radius: 20px;
-      background: #fef3c7;
-      color: #b45309;
-      text-align: right;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      background: #fef2f2;
+      color: #dc2626;
+      transition: all 0.2s ease;
     }
 
     .status-pill.ready {
@@ -72,17 +65,11 @@
       color: #059669;
     }
 
-    .status-pill.blocked {
-      background: #fee2e2;
-      color: #b91c1c;
-    }
-
-    /* Maximal große Schrittanzeige */
     .big-counter {
-      font-size: clamp(74px, 21vw, 132px);
+      font-size: clamp(76px, 21vw, 136px);
       font-weight: 900;
       line-height: 0.95;
-      color: #111827;
+      color: #0f172a;
       font-variant-numeric: tabular-nums;
       letter-spacing: -2px;
       margin: 4px 0;
@@ -93,11 +80,8 @@
       position: relative;
       flex: 1;
       width: 100%;
-      background: #111827;
+      background: #0f172a;
       overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
     }
 
     video {
@@ -117,19 +101,7 @@
       pointer-events: none;
     }
 
-    /* Kamera-Aus Platzhalter */
-    #cam_off_banner {
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      color: #9ca3af;
-      text-align: center;
-      padding: 20px;
-      z-index: 5;
-    }
-
-    /* Start-Overlay */
+    /* Start-Screen */
     #start_overlay {
       position: absolute;
       inset: 0;
@@ -146,9 +118,9 @@
     #start_btn {
       background: #10b981;
       color: #ffffff;
-      font-size: 19px;
+      font-size: 18px;
       font-weight: 700;
-      padding: 16px 36px;
+      padding: 15px 34px;
       border: none;
       border-radius: 14px;
       margin-top: 18px;
@@ -157,16 +129,29 @@
     }
 
     #start_btn:disabled {
-      background: #9ca3af;
+      background: #94a3b8;
       box-shadow: none;
-      cursor: wait;
     }
 
-    /* Steuerungs-Leiste unten (Chrome-sicher) */
+    /* Kamera-Pausiert Overlay */
+    #paused_overlay {
+      position: absolute;
+      inset: 0;
+      background: #1e293b;
+      color: #f8fafc;
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 20;
+      gap: 10px;
+    }
+
+    /* Steuerungs-Leiste unten (kompakt für Chrome) */
     .controls-panel {
       background: #ffffff;
-      padding: 10px 14px 14px 14px;
-      border-top: 1px solid #e5e7eb;
+      padding: 10px 14px 12px 14px;
+      border-top: 1px solid #e2e8f0;
       z-index: 10;
     }
 
@@ -177,9 +162,9 @@
     .slider-label {
       display: flex;
       justify-content: space-between;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: #475569;
       margin-bottom: 4px;
     }
 
@@ -197,15 +182,17 @@
 
     .btn {
       padding: 10px 4px;
-      border: 1px solid #d1d5db;
+      border: 1px solid #cbd5e1;
       border-radius: 10px;
-      background: #f9fafb;
-      color: #1f2937;
+      background: #f8fafc;
+      color: #1e293b;
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       text-align: center;
-      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .btn.active {
@@ -216,7 +203,7 @@
 
     .btn-warn {
       background: #fef3c7;
-      color: #92400e;
+      color: #b45309;
       border-color: #fde68a;
     }
 
@@ -232,7 +219,7 @@
   <div class="header-panel">
     <div class="top-bar">
       <div class="timer-pill paused" id="timer_display">⏱ 00:00</div>
-      <div class="status-pill" id="status_badge">Lade KI-Wächter...</div>
+      <div class="status-pill" id="status_badge">Lade KI...</div>
     </div>
     <div class="big-counter" id="step_display">0</div>
   </div>
@@ -241,33 +228,32 @@
     <video id="video" playsinline muted></video>
     <canvas id="overlay_canvas"></canvas>
 
-    <div id="cam_off_banner">
-      <div style="font-size: 40px; margin-bottom: 8px;">📷</div>
-      <div style="font-weight: 700; color: #e5e7eb;">Kamera pausiert</div>
-      <div style="font-size: 13px; margin-top: 4px;">Zähler & Timer sind eingefroren</div>
+    <div id="paused_overlay">
+      <div style="font-size: 36px;">📷</div>
+      <div style="font-size: 18px; font-weight: 700;">Kamera pausiert</div>
+      <div style="font-size: 13px; color: #94a3b8;">Tippe unten auf „Kamera An“ zum Fortsetzen</div>
     </div>
 
     <div id="start_overlay">
-      <h2 style="font-size: 23px; color: #111827;">KI-Wächter Tippel-Zähler</h2>
-      <p style="color: #4b5563; margin-top: 10px; font-size: 14px; line-height: 1.45; max-width: 330px;">
-        Stelle das Handy so auf, dass deine <b>Knie & Beine</b> in den beiden unteren Raster-Boxen stehen. Gezählt wird nur, wenn beide Beine sauber im Raster erkannt werden.
+      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro</h2>
+      <p id="load_msg" style="color: #475569; margin-top: 10px; font-size: 14px; line-height: 1.45; max-width: 320px;">
+        Initialisiere Bein-Erkennung...
       </p>
-      <button id="start_btn" disabled>Lade KI-Modell...</button>
-      <p id="error_msg" style="color: #dc2626; margin-top: 12px; font-size: 13px;"></p>
+      <button id="start_btn" disabled>Bitte warten...</button>
     </div>
   </div>
 
   <div class="controls-panel">
     <div class="slider-row">
       <div class="slider-label">
-        <span>Bein-Hub Schwelle (niedrig = flaches Tippeln)</span>
+        <span>Empfindlichkeit (niedriger = feineres Tippeln)</span>
         <span id="thresh_label">16%</span>
       </div>
-      <input type="range" id="thresh_slider" min="5" max="50" value="16">
+      <input type="range" id="thresh_slider" min="5" max="55" value="16">
     </div>
 
     <div class="btn-grid">
-      <button class="btn" id="cam_toggle_btn">⏸ Kamera Aus</button>
+      <button class="btn" id="cam_toggle_btn">⏸ Kam. Aus</button>
       <button class="btn active" id="light_btn">☀️ Licht+</button>
       <button class="btn active" id="sound_btn">🔊 Ton</button>
       <button class="btn btn-danger" id="reset_btn">↺ Reset</button>
@@ -281,9 +267,18 @@
     const overlayCanvas = document.getElementById('overlay_canvas');
     const ctx = overlayCanvas.getContext('2d');
 
-    // Offscreen-Canvas für Aufhellung vor der KI-Analyse
+    // Offscreen-Canvas für aufgehellte KI-Eingabe & schnelle 60-FPS Pixel-Analyse
+    const aiCanvas = document.createElement('canvas');
+    const aiCtx = aiCanvas.getContext('2d');
+    aiCanvas.width = 320;
+    aiCanvas.height = 240;
+
     const procCanvas = document.createElement('canvas');
-    const procCtx = procCanvas.getContext('2d');
+    const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+    const PROC_W = 160;
+    const PROC_H = 120;
+    procCanvas.width = PROC_W;
+    procCanvas.height = PROC_H;
 
     const stepDisplay = document.getElementById('step_display');
     const timerDisplay = document.getElementById('timer_display');
@@ -291,18 +286,17 @@
     const threshSlider = document.getElementById('thresh_slider');
     const threshLabel = document.getElementById('thresh_label');
     const startOverlay = document.getElementById('start_overlay');
+    const pausedOverlay = document.getElementById('paused_overlay');
     const startBtn = document.getElementById('start_btn');
-    const errorMsg = document.getElementById('error_msg');
-    const camOffBanner = document.getElementById('cam_off_banner');
+    const loadMsg = document.getElementById('load_msg');
     const camToggleBtn = document.getElementById('cam_toggle_btn');
 
     let poseLandmarker = null;
     let stream = null;
     let isCameraOn = false;
-    let lastVideoTime = -1;
 
     let stepCount = 0;
-    let thresholdPct = parseInt(threshSlider.value, 10);
+    let threshold = parseInt(threshSlider.value, 10);
     let lightBoost = true;
     let soundEnabled = true;
 
@@ -312,34 +306,32 @@
     let lastMovementTime = 0;
     const PAUSE_AFTER_MS = 1800;
 
-    // Feste Raster-Boxen (in normalisierten Koordinaten 0..1)
-    // Hinweis: Da das Video per CSS scaleX(-1) gespiegelt wird,
-    // liegt die Box für das LINKE Bein des Nutzers im Rohbild rechts (x: 0.52..0.95)
-    // und die Box für das RECHTE Bein im Rohbild links (x: 0.05..0.48).
-    const ZONES = {
-      left:  { xMin: 0.51, xMax: 0.96, yMin: 0.35, yMax: 0.97 },
-      right: { xMin: 0.04, xMax: 0.49, yMin: 0.35, yMax: 0.97 }
-    };
+    // KI-Wächter mit Hysterese (verhindert kurzes Flackern in dunklen Räumen)
+    let legsConfirmed = false;
+    let validFrameStreak = 0;
+    let lostFrameStreak = 0;
+    let lastAiTime = 0;
 
-    // Bein-Tracking & Glättung pro Zone
-    const legState = {
-      left:  { smoothY: null, baseY: null, liftEnergy: 0, flash: 0, inZone: false, kneePt: null, anklePt: null },
-      right: { smoothY: null, baseY: null, liftEnergy: 0, flash: 0, inZone: false, kneePt: null, anklePt: null }
-    };
-
-    let expectedNextSide = null; // null = beliebiges Startbein, danach strikt 'left' <-> 'right'
+    // 60-FPS Hybrid-Bewegungs- & Knie-Hub-Sensor
+    let prevFrame = null;
+    let lastActiveLeg = null; // 'left' oder 'right' für Wechselzwang
     let lastStepTime = 0;
-    const MIN_STEP_MS = 115; // Bis ~8.5 Schritte/Sekunde möglich
+    const MIN_STEP_INTERVAL_MS = 115;
+
+    const zoneState = {
+      left: { flash: 0, energy: 0, prevKneeY: null },
+      right: { flash: 0, energy: 0, prevKneeY: null }
+    };
 
     // Audio
     let audioCtx = null;
-    function playTick(freq = 660) {
+    function playTick(pitch = 660) {
       if (!soundEnabled || !audioCtx) return;
       if (audioCtx.state === 'suspended') audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(pitch, audioCtx.currentTime);
       gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.035);
       osc.connect(gain);
@@ -348,8 +340,8 @@
       osc.stop(audioCtx.currentTime + 0.035);
     }
 
-    // 1. KI-Modell initialisieren
-    async function initAI() {
+    // 1. KI laden (Lite-Modell mit niedriger Schwelle für dunkle Räume & Teilkörper-Ansicht)
+    async function initKI() {
       try {
         const vision = await FilesetResolver.forVisionTasks(
           "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
@@ -361,24 +353,21 @@
           },
           runningMode: "VIDEO",
           numPoses: 1,
-          minPoseDetectionConfidence: 0.55,
-          minPosePresenceConfidence: 0.55,
-          minTrackingConfidence: 0.55
+          minPoseDetectionConfidence: 0.35,
+          minPosePresenceConfidence: 0.35,
+          minTrackingConfidence: 0.35
         });
-        statusBadge.textContent = "KI bereit";
+        loadMsg.textContent = "Stelle deine Beine in die beiden Rahmen (Links & Rechts). Sockenfarbe und Licht werden automatisch ausgeglichen.";
         startBtn.textContent = "Kamera starten";
         startBtn.disabled = false;
       } catch (err) {
-        errorMsg.textContent = "KI-Ladefehler: " + err.message;
-        statusBadge.textContent = "Fehler";
+        loadMsg.textContent = "Fehler beim Laden der KI: " + err.message;
+        loadMsg.style.color = "#dc2626";
       }
     }
 
-    // 2. Kamera starten / stoppen
     async function startCamera() {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -386,299 +375,246 @@
         });
         video.srcObject = stream;
         await video.play();
-
         isCameraOn = true;
-        camOffBanner.style.display = 'none';
-        video.style.display = 'block';
-        overlayCanvas.style.display = 'block';
-        camToggleBtn.textContent = '⏸ Kamera Aus';
+        prevFrame = null;
+        startOverlay.style.display = 'none';
+        pausedOverlay.style.display = 'none';
+        camToggleBtn.textContent = '⏸ Kam. Aus';
         camToggleBtn.classList.remove('btn-warn');
-
-        // Tracking-Basis zurücksetzen
-        resetTrackingBaseline();
         lastFrameTime = performance.now();
         requestAnimationFrame(loop);
       } catch (err) {
-        errorMsg.textContent = "Kamera-Zugriff blockiert (HTTPS nötig): " + err.name;
+        loadMsg.textContent = "Kamera-Zugriff fehlgeschlagen (" + err.name + ").";
+        loadMsg.style.color = "#dc2626";
       }
     }
 
     function stopCamera() {
       isCameraOn = false;
+      legsConfirmed = false;
+      validFrameStreak = 0;
       if (stream) {
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach(t => t.stop());
         stream = null;
       }
       video.srcObject = null;
-      video.style.display = 'none';
-      overlayCanvas.style.display = 'none';
-      camOffBanner.style.display = 'flex';
-      camToggleBtn.textContent = '▶ Kamera An';
+      pausedOverlay.style.display = 'flex';
+      camToggleBtn.textContent = '▶ Kam. An';
       camToggleBtn.classList.add('btn-warn');
-
-      statusBadge.textContent = '⏸ Kamera pausiert';
-      statusBadge.className = 'status-pill';
+      statusBadge.textContent = '⏸ Pausiert';
+      statusBadge.classList.remove('ready');
       timerDisplay.classList.add('paused');
     }
 
-    function resetTrackingBaseline() {
-      legState.left.smoothY = null;
-      legState.left.baseY = null;
-      legState.left.liftEnergy = 0;
-      legState.right.smoothY = null;
-      legState.right.baseY = null;
-      legState.right.liftEnergy = 0;
-      expectedNextSide = null;
+    startBtn.addEventListener('click', startCamera);
+    camToggleBtn.addEventListener('click', () => {
+      if (isCameraOn) stopCamera();
+      else startCamera();
+    });
+
+    // Zonen-Definition (Normalisierte Koordinaten 0..1 im Rohbild)
+    // Durch CSS-Spiegelung (scaleX(-1)) ist x > 0.5 für den Nutzer LINKS und x < 0.5 RECHTS!
+    const ZONES = {
+      left:  { xMin: 0.51, xMax: 0.95, yMin: 0.36, yMax: 0.96 },
+      right: { xMin: 0.05, xMax: 0.49, yMin: 0.36, yMax: 0.96 }
+    };
+
+    function isInsideZone(pt, z) {
+      return pt.x >= z.xMin && pt.x <= z.xMax && pt.y >= z.yMin && pt.y <= z.yMax;
     }
 
-    startBtn.addEventListener('click', async () => {
-      startOverlay.style.display = 'none';
-      await startCamera();
-    });
-
-    camToggleBtn.addEventListener('click', async () => {
-      if (isCameraOn) {
-        stopCamera();
-      } else {
-        await startCamera();
-      }
-    });
-
-    // 3. Hauptschleife (KI-Wächter + Zonen-Auswertung)
     function loop(now) {
       if (!isCameraOn) return;
       const dt = now - lastFrameTime;
       lastFrameTime = now;
 
-      if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-        lastVideoTime = video.currentTime;
+      if (video.readyState >= 2) {
+        // 1. Pre-Brightening für die KI (hilft enorm in dunkleren Räumen!)
+        if (now - lastAiTime > 55) { // ~18 KI-Checks/Sekunde reichen völlig und sparen Akku
+          lastAiTime = now;
+          aiCtx.filter = lightBoost ? 'brightness(1.55) contrast(1.3)' : 'brightness(1.15) contrast(1.1)';
+          aiCtx.drawImage(video, 0, 0, aiCanvas.width, aiCanvas.height);
 
-        const W = video.videoWidth || 640;
-        const H = video.videoHeight || 480;
-        overlayCanvas.width = W;
-        overlayCanvas.height = H;
-        procCanvas.width = W;
-        procCanvas.height = H;
+          const results = poseLandmarker.detectForVideo(aiCanvas, now);
+          let frameValid = false;
 
-        // Optionaler Licht-Boost für dunklere Räume
-        procCtx.filter = lightBoost ? 'brightness(1.3) contrast(1.2)' : 'none';
-        procCtx.drawImage(video, 0, 0, W, H);
+          if (results.landmarks && results.landmarks.length > 0) {
+            const lm = results.landmarks[0];
+            // Nur noch Knie prüfen (25 = links, 26 = rechts)!
+            // Schwarze Socken auf dunklem Teppich bei den Knöcheln stören dadurch nicht mehr.
+            const k1 = lm[25];
+            const k2 = lm[26];
 
-        const results = poseLandmarker.detectForVideo(procCanvas, performance.now());
+            if (k1 && k2 && (k1.visibility ?? 0.5) > 0.3 && (k2.visibility ?? 0.5) > 0.3) {
+              // Prüfen, ob jeweils ein Knie in der linken und eins in der rechten Box liegt
+              const inLeft  = isInsideZone(k1, ZONES.left)  || isInsideZone(k2, ZONES.left);
+              const inRight = isInsideZone(k1, ZONES.right) || isInsideZone(k2, ZONES.right);
 
-        let bothLegsValid = false;
-        legState.left.inZone = false;
-        legState.right.inZone = false;
-        legState.left.kneePt = null;
-        legState.right.kneePt = null;
+              if (inLeft && inRight) {
+                frameValid = true;
+                // Knie-Positionen für zusätzlichen Hub-Schwenk speichern
+                const leftKnee  = isInsideZone(k1, ZONES.left) ? k1 : k2;
+                const rightKnee = isInsideZone(k1, ZONES.right) ? k1 : k2;
 
-        if (results.landmarks && results.landmarks.length > 0) {
-          const lm = results.landmarks[0];
-
-          // MediaPipe Landmarks:
-          // 23=Linke Hüfte, 24=Rechte Hüfte, 25=Linkes Knie, 26=Rechtes Knie, 27=Linker Knöchel, 28=Rechter Knöchel
-          const lHip = lm[23], rHip = lm[24];
-          const lKnee = lm[25], rKnee = lm[26];
-          const lAnkle = lm[27], rAnkle = lm[28];
-
-          // Prüfen, ob Knie und Unterschenkel wirklich sichtbar sind (schließt reine Gesichts-/Oberkörperaufnahmen aus!)
-          const lVisible = (lKnee.visibility > 0.65 && lAnkle.visibility > 0.45 && lHip.visibility > 0.5);
-          const rVisible = (rKnee.visibility > 0.65 && rAnkle.visibility > 0.45 && rHip.visibility > 0.5);
-
-          // Prüfen, ob die Knie innerhalb der jeweiligen Raster-Box liegen
-          const lInBox = lVisible && isPointInZone(lKnee, ZONES.left);
-          const rInBox = rVisible && isPointInZone(rKnee, ZONES.right);
-
-          // Plausibilitätsprüfung: Knie müssen unterhalb der Hüfte liegen (verhindert Fehl-Skelette bei Gesichtern)
-          const uprightPose = (lKnee.y > lHip.y + 0.04) && (rKnee.y > rHip.y + 0.04);
-
-          if (lInBox && rInBox && uprightPose) {
-            bothLegsValid = true;
-            legState.left.inZone = true;
-            legState.right.inZone = true;
-            legState.left.kneePt = lKnee;
-            legState.left.anklePt = lAnkle;
-            legState.right.kneePt = rKnee;
-            legState.right.anklePt = rAnkle;
-
-            // Bein-Schwenk / Hub berechnen (Knie 75% + Knöchel 25% gewichtet)
-            const lRawY = lKnee.y * 0.75 + lAnkle.y * 0.25;
-            const rRawY = rKnee.y * 0.75 + rAnkle.y * 0.25;
-
-            // Referenzlänge = aktueller Abstand Hüfte zu Knie (skaliert automatisch mit Kamera-Entfernung!)
-            const legScale = Math.max(0.08, ((lKnee.y - lHip.y) + (rKnee.y - rHip.y)) / 2);
-
-            updateLegSignal('left', lRawY, legScale);
-            updateLegSignal('right', rRawY, legScale);
-
-            evaluateStep(now);
+                if (zoneState.left.prevKneeY !== null) {
+                  const liftL = Math.max(0, (zoneState.left.prevKneeY - leftKnee.y) * 900);
+                  zoneState.left.energy = Math.max(zoneState.left.energy, liftL);
+                }
+                if (zoneState.right.prevKneeY !== null) {
+                  const liftR = Math.max(0, (zoneState.right.prevKneeY - rightKnee.y) * 900);
+                  zoneState.right.energy = Math.max(zoneState.right.energy, liftR);
+                }
+                zoneState.left.prevKneeY = leftKnee.y;
+                zoneState.right.prevKneeY = rightKnee.y;
+              }
+            }
           }
-        }
 
-        // Status & Timer aktualisieren
-        if (!bothLegsValid) {
-          // Wenn Beine aus dem Raster gehen: Basislinie langsam zurücksetzen, damit kein Falschschritt beim Wiedereintritt entsteht
-          legState.left.liftEnergy *= 0.7;
-          legState.right.liftEnergy *= 0.7;
-          statusBadge.textContent = '🚫 Beine ins Raster stellen';
-          statusBadge.className = 'status-pill blocked';
-          timerDisplay.classList.add('paused');
-        } else {
-          if (now - lastMovementTime < PAUSE_AFTER_MS && stepCount > 0) {
-            activeTimeMs += dt;
-            timerDisplay.classList.remove('paused');
-            statusBadge.textContent = '✅ Aktiv & Erfasst';
-            statusBadge.className = 'status-pill ready';
+          // Hysterese-Wächter: erst nach 3 Treffern aktivieren, erst nach 8 Aussetzern sperren
+          if (frameValid) {
+            validFrameStreak++;
+            lostFrameStreak = 0;
+            if (validFrameStreak >= 3) legsConfirmed = true;
           } else {
-            timerDisplay.classList.add('paused');
-            statusBadge.textContent = '✅ Bereit (Tippeln starten)';
-            statusBadge.className = 'status-pill ready';
+            lostFrameStreak++;
+            validFrameStreak = 0;
+            if (lostFrameStreak >= 8) {
+              legsConfirmed = false;
+              zoneState.left.prevKneeY = null;
+              zoneState.right.prevKneeY = null;
+            }
           }
         }
 
+        // 2. Schnelle 60-FPS Frame-zu-Frame Differenz in beiden Zonen (für schnelles Tippeln)
+        procCtx.filter = lightBoost ? 'brightness(1.4) contrast(1.25)' : 'none';
+        procCtx.drawImage(video, 0, 0, PROC_W, PROC_H);
+        const currFrame = procCtx.getImageData(0, 0, PROC_W, PROC_H).data;
+
+        if (prevFrame) {
+          const motionL = computeZoneMotion(currFrame, prevFrame, ZONES.left);
+          const motionR = computeZoneMotion(currFrame, prevFrame, ZONES.right);
+
+          // Glätten & mit Knie-Hub kombinieren
+          zoneState.left.energy  = zoneState.left.energy * 0.45 + motionL * 0.55;
+          zoneState.right.energy = zoneState.right.energy * 0.45 + motionR * 0.55;
+        }
+        prevFrame = new Uint8ClampedArray(currFrame);
+
+        // 3. Zähl-Logik (nur aktiv, wenn KI-Wächter beide Knie im Raster bestätigt!)
+        if (legsConfirmed) {
+          statusBadge.textContent = '✅ Bereit zum Zählen';
+          statusBadge.classList.add('ready');
+
+          evaluateSide('left', now, 620);
+          evaluateSide('right', now, 740);
+        } else {
+          statusBadge.textContent = '🚫 Knie ins Raster stellen';
+          statusBadge.classList.remove('ready');
+          lastActiveLeg = null;
+        }
+
+        // 4. Smart-Timer
+        if (legsConfirmed && (now - lastMovementTime < PAUSE_AFTER_MS) && stepCount > 0) {
+          activeTimeMs += dt;
+          timerDisplay.classList.remove('paused');
+        } else {
+          timerDisplay.classList.add('paused');
+        }
         updateTimerText();
-        drawOverlay(W, H, bothLegsValid);
+
+        // 5. Ruhiges Overlay zeichnen (ohne zappelnde Skelett-Linien!)
+        drawCleanOverlay();
       }
 
       requestAnimationFrame(loop);
     }
 
-    function isPointInZone(pt, zone) {
-      return pt.x >= zone.xMin && pt.x <= zone.xMax && pt.y >= zone.yMin && pt.y <= zone.yMax;
+    function computeZoneMotion(curr, prev, z) {
+      const x1 = Math.floor(z.xMin * PROC_W);
+      const x2 = Math.floor(z.xMax * PROC_W);
+      const y1 = Math.floor(z.yMin * PROC_H);
+      const y2 = Math.floor(z.yMax * PROC_H);
+
+      let sum = 0;
+      let count = 0;
+      for (let y = y1; y < y2; y++) {
+        for (let x = x1; x < x2; x++) {
+          const idx = (y * PROC_W + x) * 4;
+          const d = Math.abs(curr[idx] - prev[idx]) +
+                    Math.abs(curr[idx + 1] - prev[idx + 1]) +
+                    Math.abs(curr[idx + 2] - prev[idx + 2]);
+          if (d > 28) sum += d / 3;
+          count++;
+        }
+      }
+      return Math.min(100, (sum / Math.max(1, count)) * 3.2);
     }
 
-    function updateLegSignal(side, rawY, legScale) {
-      const st = legState[side];
+    function evaluateSide(side, now, pitch) {
+      const st = zoneState[side];
+      const otherSide = side === 'left' ? 'right' : 'left';
 
-      // 1. Leichte Glättung gegen Kamera-Rauschen bei schnellem Tempo
-      if (st.smoothY === null) {
-        st.smoothY = rawY;
-        st.baseY = rawY;
-      } else {
-        st.smoothY = st.smoothY * 0.45 + rawY * 0.55;
+      // Wechselzwang + Schwellenwert: zählt nur, wenn dieses Bein über der Schwelle liegt
+      // UND deutlich aktiver ist als das Standbein (verhindert Mitwackeln der Hüfte)
+      if (
+        st.energy >= threshold &&
+        st.energy > zoneState[otherSide].energy * 1.15 &&
+        lastActiveLeg !== side &&
+        (now - lastStepTime > MIN_STEP_INTERVAL_MS)
+      ) {
+        lastActiveLeg = side;
+        lastStepTime = now;
+        lastMovementTime = now;
+        st.flash = 1.0;
+
+        stepCount++;
+        stepDisplay.textContent = stepCount;
+        playTick(pitch);
       }
-
-      // 2. Dynamische Boden-Basislinie (tiefster Punkt des Beins = Standposition)
-      // Wenn das Bein tiefer sinkt als baseY, folgt baseY sofort; nach oben driftet sie sehr langsam nach
-      if (st.smoothY > st.baseY) {
-        st.baseY = st.baseY * 0.7 + st.smoothY * 0.3;
-      } else {
-        st.baseY = st.baseY * 0.985 + st.smoothY * 0.015;
-      }
-
-      // 3. Hub nach oben (in Y-Koordinaten ist "oben" kleiner als baseY)
-      const lift = Math.max(0, st.baseY - st.smoothY);
-      // Auf Prozent relativ zur Oberschenkellänge normieren (0..100%)
-      st.liftEnergy = Math.min(100, (lift / legScale) * 280);
 
       if (st.flash > 0) {
         st.flash = Math.max(0, st.flash - 0.14);
       }
     }
 
-    function evaluateStep(now) {
-      if (now - lastStepTime < MIN_STEP_MS) return;
-
-      const lEnergy = legState.left.liftEnergy;
-      const rEnergy = legState.right.liftEnergy;
-
-      // Welches Bein ist gerade deutlich höher angehoben?
-      // Wechselzwang verhindert, dass ein wackelndes Bein mehrfach zählt
-      if (lEnergy >= thresholdPct && lEnergy > rEnergy + 4 && expectedNextSide !== 'right') {
-        registerStep('left', now, 620);
-        expectedNextSide = 'right';
-      } else if (rEnergy >= thresholdPct && rEnergy > lEnergy + 4 && expectedNextSide !== 'left') {
-        registerStep('right', now, 740);
-        expectedNextSide = 'left';
-      }
-    }
-
-    function registerStep(side, now, pitch) {
-      stepCount++;
-      lastStepTime = now;
-      lastMovementTime = now;
-      legState[side].flash = 1.0;
-      stepDisplay.textContent = stepCount;
-      playTick(pitch);
-    }
-
-    function drawOverlay(W, H, bothLegsValid) {
+    function drawCleanOverlay() {
+      overlayCanvas.width = video.videoWidth || 640;
+      overlayCanvas.height = video.videoHeight || 480;
+      const W = overlayCanvas.width;
+      const H = overlayCanvas.height;
       ctx.clearRect(0, 0, W, H);
 
-      drawZone('left', ZONES.left, W, H, 'LINKS', bothLegsValid);
-      drawZone('right', ZONES.right, W, H, 'RECHTS', bothLegsValid);
+      drawBox(ZONES.left, zoneState.left, 'LINKS', W, H);
+      drawBox(ZONES.right, zoneState.right, 'RECHTS', W, H);
     }
 
-    function drawZone(side, zone, W, H, label, bothLegsValid) {
-      const st = legState[side];
-      const x = zone.xMin * W;
-      const y = zone.yMin * H;
-      const w = (zone.xMax - zone.xMin) * W;
-      const h = (zone.yMax - zone.yMin) * H;
+    function drawBox(z, st, label, W, H) {
+      const x = z.xMin * W;
+      const y = z.yMin * H;
+      const w = (z.xMax - z.xMin) * W;
+      const h = (z.yMax - z.yMin) * H;
 
-      // Rahmenfarbe: Rot wenn Bein fehlt, Grün wenn erkannt, helles Aufleuchten bei Schritt
-      let strokeColor = 'rgba(239, 68, 68, 0.85)'; // Rot (nicht im Raster)
-      let fillColor = 'rgba(239, 68, 68, 0.08)';
-
-      if (bothLegsValid) {
-        strokeColor = st.flash > 0.1 ? '#10b981' : 'rgba(16, 185, 129, 0.85)';
-        fillColor = `rgba(16, 185, 129, ${0.08 + st.flash * 0.35})`;
+      // Dezente Füllung beim Schritt-Impuls
+      if (legsConfirmed) {
+        ctx.fillStyle = `rgba(16, 185, 129, ${0.05 + st.flash * 0.35})`;
+      } else {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
       }
-
-      ctx.fillStyle = fillColor;
       ctx.fillRect(x, y, w, h);
 
+      // Ruhiger Rahmen (Grün = Knie erkannt, Rot = Knie fehlt)
       ctx.lineWidth = st.flash > 0.1 ? 5 : 3;
-      ctx.strokeStyle = strokeColor;
+      ctx.strokeStyle = legsConfirmed
+        ? (st.flash > 0.1 ? '#34d399' : 'rgba(16, 185, 129, 0.85)')
+        : 'rgba(239, 68, 68, 0.85)';
       ctx.strokeRect(x, y, w, h);
 
-      // Live-Hub-Balken innerhalb der Box
-      if (bothLegsValid) {
-        const barH = (st.liftEnergy / 100) * h;
-        ctx.fillStyle = st.liftEnergy >= thresholdPct ? 'rgba(16, 185, 129, 0.55)' : 'rgba(59, 130, 246, 0.35)';
-        ctx.fillRect(x, y + h - barH, w, barH);
-      }
-
-      // Gestrichelte Schwellen-Linie
-      const threshY = y + h - (thresholdPct / 100) * h;
+      // Beschriftung ungespiegelt
       ctx.save();
-      ctx.beginPath();
-      ctx.setLineDash([8, 6]);
-      ctx.moveTo(x, threshY);
-      ctx.lineTo(x + w, threshY);
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#fbbf24';
-      ctx.stroke();
-      ctx.restore();
-
-      // Bein-Segment (Knie -> Knöchel) einzeichnen, wenn erkannt
-      if (st.kneePt && st.anklePt) {
-        const kx = st.kneePt.x * W;
-        const ky = st.kneePt.y * H;
-        const ax = st.anklePt.x * W;
-        const ay = st.anklePt.y * H;
-
-        ctx.beginPath();
-        ctx.moveTo(kx, ky);
-        ctx.lineTo(ax, ay);
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(kx, ky, 9, 0, 2 * Math.PI);
-        ctx.fillStyle = st.flash > 0.1 ? '#10b981' : '#fbbf24';
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = '#111827';
-        ctx.stroke();
-      }
-
-      // Label ungespiegelt oben in die Box schreiben
-      ctx.save();
-      ctx.translate(x + w / 2, y + 24);
+      ctx.translate(x + w / 2, y + 26);
       ctx.scale(-1, 1);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
       ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(label, 0, 0);
@@ -694,14 +630,14 @@
 
     // UI Events
     threshSlider.addEventListener('input', (e) => {
-      thresholdPct = parseInt(e.target.value, 10);
-      threshLabel.textContent = thresholdPct + '%';
+      threshold = parseInt(e.target.value, 10);
+      threshLabel.textContent = threshold + '%';
     });
 
     document.getElementById('light_btn').addEventListener('click', (e) => {
       lightBoost = !lightBoost;
       e.target.classList.toggle('active', lightBoost);
-      e.target.textContent = lightBoost ? '☀️ Licht+' : '🌙 Normal';
+      e.target.textContent = lightBoost ? '☀️ Licht+' : '🌙 Licht';
     });
 
     document.getElementById('sound_btn').addEventListener('click', (e) => {
@@ -713,12 +649,12 @@
     document.getElementById('reset_btn').addEventListener('click', () => {
       stepCount = 0;
       activeTimeMs = 0;
+      lastActiveLeg = null;
       stepDisplay.textContent = '0';
       updateTimerText();
-      resetTrackingBaseline();
     });
 
-    initAI();
+    initKI();
   </script>
 </body>
 </html>
