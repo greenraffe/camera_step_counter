@@ -3,304 +3,270 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>KI Tippel- & Schrittzähler v2</title>
+  <title>Dual-Zone Tippel-Zähler</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    
-    /* Helles Design & dynmische Viewport-Höhe (100dvh verhindert abgeschnittene Buttons in Chrome) */
-    body { 
-      background: #f4f6f9; 
-      color: #1a1d20; 
-      display: flex; 
-      flex-direction: column; 
-      height: 100dvh; 
-      overflow: hidden; 
-    }
-    
-    /* Kamera-Bereich (oben, kompakt gehalten damit unten genug Platz bleibt) */
-    .camera-section { 
-      position: relative; 
-      flex: 1 1 auto; 
-      min-height: 35%;
-      width: 100%; 
-      background: #000; 
-      overflow: hidden; 
-    }
-    video { 
-      position: absolute; 
-      width: 100%; 
-      height: 100%; 
-      object-fit: cover; 
-      transform: scaleX(-1); 
-    }
-    canvas { 
-      position: absolute; 
-      width: 100%; 
-      height: 100%; 
-      object-fit: cover; 
-      transform: scaleX(-1); 
-      pointer-events: none; 
-    }
-
-    /* Status-Badge im Kamerabild */
-    .status-badge { 
-      position: absolute; 
-      top: 10px; 
-      left: 10px; 
-      right: 10px;
+    body {
+      background: #f4f6f8;
+      color: #111827;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: rgba(255, 255, 255, 0.92); 
-      color: #1a1d20;
-      padding: 6px 12px; 
-      border-radius: 10px; 
-      font-size: 13px; 
-      font-weight: 600;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-      z-index: 10; 
-    }
-    .status-dot {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #f59e0b;
-      margin-right: 6px;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+      padding-bottom: env(safe-area-inset-bottom);
     }
 
-    /* Start-Overlay im hellen Design */
-    #start_overlay { 
-      position: absolute; 
-      inset: 0; 
-      background: rgba(244, 246, 249, 0.96); 
-      display: flex; 
-      flex-direction: column; 
-      justify-content: center; 
-      align-items: center; 
-      z-index: 30; 
-      padding: 24px; 
-      text-align: center; 
-    }
-    #start_overlay h2 { font-size: 24px; color: #111; margin-bottom: 8px; }
-    #start_overlay p { color: #555; font-size: 15px; max-width: 320px; line-height: 1.4; }
-    #start_btn { 
-      background: #10b981; 
-      color: #fff; 
-      font-size: 19px; 
-      padding: 16px 32px; 
-      border: none; 
-      border-radius: 14px; 
-      font-weight: 700; 
-      cursor: pointer; 
-      margin-top: 20px; 
-      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-    }
-    #start_btn:disabled { background: #cbd5e1; color: #64748b; box-shadow: none; cursor: wait; }
-
-    /* Riesige Schritt- & Timer-Anzeige */
-    .stats-panel {
+    .header-panel {
       background: #ffffff;
       padding: 10px 16px;
+      border-bottom: 1px solid #e5e7eb;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      border-top: 1px solid #e2e8f0;
-      flex-shrink: 0;
-    }
-    .step-label {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: #64748b;
-    }
-    .step-value {
-      font-size: clamp(72px, 19vw, 120px);
-      font-weight: 900;
-      color: #0f172a;
-      line-height: 0.95;
-      font-variant-numeric: tabular-nums;
-      margin: 2px 0;
-    }
-    .timer-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: #f1f5f9;
-      padding: 5px 14px;
-      border-radius: 20px;
-      margin-top: 4px;
-    }
-    .timer-value {
-      font-size: 20px;
-      font-weight: 700;
-      color: #334155;
-      font-variant-numeric: tabular-nums;
-    }
-    .timer-state {
-      font-size: 12px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 8px;
-      background: #e2e8f0;
-      color: #64748b;
-    }
-    .timer-state.running {
-      background: #dcfce7;
-      color: #15803d;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+      z-index: 10;
     }
 
-    /* Steuerung unten mit Safe-Area-Padding für Android Chrome */
-    .controls { 
-      background: #f8fafc; 
-      padding: 10px 16px calc(14px + env(safe-area-inset-bottom)) 16px; 
-      border-top: 1px solid #e2e8f0; 
-      flex-shrink: 0;
-    }
-    .slider-group { margin-bottom: 10px; }
-    .slider-header { 
-      display: flex; 
-      justify-content: space-between; 
-      font-size: 12px; 
+    .top-bar {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
       font-weight: 600;
-      margin-bottom: 4px; 
-      color: #475569; 
+      color: #4b5563;
+      margin-bottom: 2px;
     }
-    input[type="range"] { 
-      width: 100%; 
-      height: 6px;
-      accent-color: #10b981; 
+
+    .timer-pill {
+      background: #eef2ff;
+      color: #1d4ed8;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
     }
-    .btn-row { display: flex; gap: 8px; }
-    .ctrl-btn { 
-      flex: 1; 
-      padding: 11px 8px; 
-      border: 1px solid #cbd5e1; 
-      border-radius: 10px; 
-      font-size: 14px; 
-      font-weight: 700; 
-      cursor: pointer; 
+
+    .timer-pill.paused {
+      background: #f3f4f6;
+      color: #6b7280;
+    }
+
+    .status-pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      background: #ecfdf5;
+      color: #059669;
+    }
+
+    .big-counter {
+      font-size: clamp(72px, 20vw, 130px);
+      font-weight: 900;
+      line-height: 0.95;
+      color: #111827;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -2px;
+      margin: 4px 0;
+    }
+
+    .camera-wrapper {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background: #111827;
+      overflow: hidden;
+    }
+
+    video {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    canvas {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      pointer-events: none;
+    }
+
+    #start_overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.96);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+      text-align: center;
+      z-index: 30;
+    }
+
+    #start_btn {
+      background: #10b981;
+      color: #ffffff;
+      font-size: 19px;
+      font-weight: 700;
+      padding: 16px 36px;
+      border: none;
+      border-radius: 14px;
+      margin-top: 18px;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+      cursor: pointer;
+    }
+
+    .controls-panel {
       background: #ffffff;
-      color: #334155;
+      padding: 12px 16px 16px 16px;
+      border-top: 1px solid #e5e7eb;
+      z-index: 10;
     }
-    .ctrl-btn.active { 
-      background: #10b981; 
-      color: #ffffff; 
-      border-color: #10b981; 
+
+    .slider-row {
+      margin-bottom: 10px;
     }
-    .btn-reset { 
-      background: #fee2e2; 
-      color: #b91c1c; 
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 4px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 6px;
+      accent-color: #10b981;
+    }
+
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn {
+      padding: 11px 6px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      background: #f9fafb;
+      color: #1f2937;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .btn.active {
+      background: #10b981;
+      color: #ffffff;
+      border-color: #10b981;
+    }
+
+    .btn-danger {
+      background: #fee2e2;
+      color: #b91c1c;
       border-color: #fecaca;
     }
   </style>
 </head>
 <body>
 
-  <div id="start_overlay">
-    <h2>KI Tippel-Zähler</h2>
-    <p id="load_msg">Lade präzises Erkennungsmodell...</p>
-    <button id="start_btn" disabled>Bitte warten...</button>
+  <div class="header-panel">
+    <div class="top-bar">
+      <div class="timer-pill paused" id="timer_display">⏱ 00:00</div>
+      <div class="status-pill" id="status_badge">Bereit</div>
+    </div>
+    <div class="big-counter" id="step_display">0</div>
   </div>
 
-  <!-- Oberer Bereich: Kamera & Skelett -->
-  <div class="camera-section">
-    <video id="input_video" playsinline muted></video>
-    <canvas id="output_canvas"></canvas>
+  <div class="camera-wrapper">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay_canvas"></canvas>
 
-    <div class="status-badge">
-      <div><span class="status-dot" id="status_dot"></span><span id="status_text">Initialisiere...</span></div>
-      <span id="light_boost_tag" style="font-size: 11px; color: #64748b;">Auto-Licht: AN</span>
+    <div id="start_overlay">
+      <h2 style="font-size: 24px; color: #111827;">Dual-Zone Tippel-Zähler</h2>
+      <p style="color: #4b5563; margin-top: 10px; font-size: 15px; line-height: 1.4; max-width: 320px;">
+        Stelle das Handy so auf, dass dein <b>linkes Bein</b> in der linken Box und dein <b>rechtes Bein</b> in der rechten Box liegt.
+      </p>
+      <button id="start_btn">Kamera starten</button>
+      <p id="error_msg" style="color: #dc2626; margin-top: 12px; font-size: 13px;"></p>
     </div>
   </div>
 
-  <!-- Mittlerer Bereich: Maximal großer Schrittzähler & Smart-Timer -->
-  <div class="stats-panel">
-    <div class="step-label">Tippler / Schritte</div>
-    <div class="step-value" id="step_count">0</div>
-    <div class="timer-row">
-      <span class="timer-value" id="timer_display">00:00</span>
-      <span class="timer-state" id="timer_state">PAUSIERT</span>
-    </div>
-  </div>
-
-  <!-- Unterer Bereich: Steuerung (immer sichtbar in Chrome) -->
-  <div class="controls">
-    <div class="slider-group">
-      <div class="slider-header">
-        <span>Empfindlichkeit (links = feines Tippeln)</span>
-        <span id="thresh_val">0.022</span>
+  <div class="controls-panel">
+    <div class="slider-row">
+      <div class="slider-label">
+        <span>Auslöse-Schwelle (gestrichelte Linie)</span>
+        <span id="thresh_label">18%</span>
       </div>
-      <input type="range" id="threshold_slider" min="0.008" max="0.070" step="0.002" value="0.022">
+      <input type="range" id="thresh_slider" min="5" max="60" value="18">
     </div>
 
-    <div class="btn-row">
-      <button class="ctrl-btn active" id="sound_btn">🔊 Ton: AN</button>
-      <button class="ctrl-btn active" id="light_btn">☀️ Aufhellen</button>
-      <button class="ctrl-btn btn-reset" id="reset_btn">Reset</button>
+    <div class="btn-grid">
+      <button class="btn active" id="light_btn">☀️ Licht-Boost</button>
+      <button class="btn active" id="sound_btn">🔊 Ton: AN</button>
+      <button class="btn btn-danger" id="reset_btn">↺ Reset</button>
     </div>
   </div>
 
-  <!-- Offscreen Canvas für Bildaufhellung bei dunklen Räumen -->
-  <canvas id="proc_canvas" style="display:none;"></canvas>
+  <script>
+    const video = document.getElementById('video');
+    const overlayCanvas = document.getElementById('overlay_canvas');
+    const ctx = overlayCanvas.getContext('2d');
 
-  <script type="module">
-    import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-
-    const video = document.getElementById('input_video');
-    const canvas = document.getElementById('output_canvas');
-    const ctx = canvas.getContext('2d');
-    const procCanvas = document.getElementById('proc_canvas');
+    const procCanvas = document.createElement('canvas');
     const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+    const PROC_W = 160;
+    const PROC_H = 120;
+    procCanvas.width = PROC_W;
+    procCanvas.height = PROC_H;
 
-    const stepCountEl = document.getElementById('step_count');
-    const timerDisplayEl = document.getElementById('timer_display');
-    const timerStateEl = document.getElementById('timer_state');
-    const statusTextEl = document.getElementById('status_text');
-    const statusDotEl = document.getElementById('status_dot');
+    const stepDisplay = document.getElementById('step_display');
+    const timerDisplay = document.getElementById('timer_display');
+    const statusBadge = document.getElementById('status_badge');
+    const threshSlider = document.getElementById('thresh_slider');
+    const threshLabel = document.getElementById('thresh_label');
     const startOverlay = document.getElementById('start_overlay');
     const startBtn = document.getElementById('start_btn');
-    const loadMsg = document.getElementById('load_msg');
-    const thresholdSlider = document.getElementById('threshold_slider');
-    const threshValEl = document.getElementById('thresh_val');
+    const errorMsg = document.getElementById('error_msg');
 
-    let poseLandmarker = null;
-    let isRunning = false;
-    let lastVideoTime = -1;
-
-    // Zähler & Timer Variablen
     let stepCount = 0;
+    let threshold = parseInt(threshSlider.value, 10);
+    let lightBoost = true;
     let soundEnabled = true;
-    let lightBoostEnabled = true;
-    let activeLeg = null;
-    let lastStepTime = 0;
-    const MIN_STEP_INTERVAL_MS = 140;
-    let threshold = parseFloat(thresholdSlider.value);
+    let isRunning = false;
 
-    // Smart-Timer (läuft nur bei Bewegung, pausiert nach 1.8 Sek. Stillstand)
-    let activeSeconds = 0;
-    let lastTimerTick = 0;
-    const MOVEMENT_TIMEOUT_MS = 1800;
+    let activeTimeMs = 0;
+    let lastFrameTime = 0;
+    let lastMovementTime = 0;
+    const PAUSE_AFTER_MS = 1800;
 
-    // Glättungsfilter (EMA) gegen springende Punkte & Selbst-Kalibrierung
-    let smoothL = null;
-    let smoothR = null;
-    let diffHistory = []; // Merkt sich die letzten Bewegungen für Auto-Zentrierung
-    let stableFrames = 0;
-    const SMOOTH_FACTOR = 0.45; // 0.1 = sehr träge/glatt, 0.9 = roh/schnell
+    let bgBuffer = null;
+    const zoneState = {
+      left: { triggered: false, lastTrigger: 0, energy: 0, flash: 0 },
+      right: { triggered: false, lastTrigger: 0, energy: 0, flash: 0 }
+    };
+    const MIN_COOLDOWN_MS = 110;
 
-    // Audio Setup
     let audioCtx = null;
-    function playClick() {
+    function playTick(pitch = 680) {
       if (!soundEnabled || !audioCtx) return;
       if (audioCtx.state === 'suspended') audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(620, audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(pitch, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.035);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
@@ -308,283 +274,198 @@
       osc.stop(audioCtx.currentTime + 0.035);
     }
 
-    // 1. MediaPipe FULL-Modell laden (deutlich stabiler bei wenig Licht als Lite!)
-    async function initModel() {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
-        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
-            delegate: "GPU"
-          },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.45,
-          minPosePresenceConfidence: 0.45,
-          minTrackingConfidence: 0.45
-        });
-        loadMsg.textContent = "Bereit! Stelle das Handy so auf, dass Hüfte, Knie & Füße im Bild sind.";
-        startBtn.textContent = "Kamera starten";
-        startBtn.disabled = false;
-      } catch (err) {
-        loadMsg.textContent = "Fehler beim Laden der KI: " + err.message;
-        loadMsg.style.color = "#dc2626";
-      }
-    }
-
-    // 2. Kamera starten & Bildschirm wachhalten (WakeLock)
     startBtn.addEventListener('click', async () => {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       try {
-        if ('wakeLock' in navigator) {
-          navigator.wakeLock.request('screen').catch(() => {});
-        }
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { 
-            facingMode: "user", 
-            width: { ideal: 640 }, 
-            height: { ideal: 480 },
-            frameRate: { ideal: 30 }
-          },
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
           audio: false
         });
         video.srcObject = stream;
-        video.addEventListener('loadeddata', () => {
-          startOverlay.style.display = 'none';
-          isRunning = true;
-          lastTimerTick = Date.now();
-          predictLoop();
-        });
         await video.play();
+        startOverlay.style.display = 'none';
+        isRunning = true;
+        lastFrameTime = performance.now();
+        requestAnimationFrame(loop);
       } catch (err) {
-        loadMsg.textContent = "Kamera-Zugriff blockiert (" + err.name + "). Bitte HTTPS nutzen.";
-        loadMsg.style.color = "#dc2626";
+        errorMsg.textContent = 'Kamera-Zugriff fehlgeschlagen. Bitte über HTTPS öffnen (' + err.name + ').';
       }
     });
 
-    // Helper: Glättung der Gelenkpunkte gegen Zittern
-    function smoothPoint(prev, curr) {
-      if (!prev) return { x: curr.x, y: curr.y, v: curr.visibility };
-      // Wenn ein Punkt extrem weit springt (Ausreißer bei schlechtem Licht), dämpfen wir ihn stark
-      const dist = Math.hypot(curr.x - prev.x, curr.y - prev.y);
-      const alpha = dist > 0.15 ? 0.15 : SMOOTH_FACTOR;
-      return {
-        x: prev.x + alpha * (curr.x - prev.x),
-        y: prev.y + alpha * (curr.y - prev.y),
-        v: curr.visibility
-      };
-    }
-
-    // Helper: Auto-Reset wenn Kamera bewegt oder Person kurz weg war
-    function resetTrackingState() {
-      smoothL = null;
-      smoothR = null;
-      diffHistory = [];
-      activeLeg = null;
-      stableFrames = 0;
-    }
-
-    // 3. Hauptschleife
-    function predictLoop() {
+    function loop(now) {
       if (!isRunning) return;
+      const dt = now - lastFrameTime;
+      lastFrameTime = now;
 
-      const now = Date.now();
-      updateSmartTimer(now);
+      if (video.readyState >= 2) {
+        procCtx.filter = lightBoost ? 'brightness(1.35) contrast(1.25)' : 'none';
+        procCtx.drawImage(video, 0, 0, PROC_W, PROC_H);
+        const frame = procCtx.getImageData(0, 0, PROC_W, PROC_H).data;
 
-      if (video.currentTime !== lastVideoTime && video.videoWidth > 0) {
-        lastVideoTime = video.currentTime;
-        const w = video.videoWidth;
-        const h = video.videoHeight;
-
-        if (canvas.width !== w) {
-          canvas.width = w;
-          canvas.height = h;
-          procCanvas.width = w;
-          procCanvas.height = h;
-        }
-
-        ctx.clearRect(0, 0, w, h);
-
-        // Bildaufhellung & Kontrast-Boost für dunklere Räume anwenden
-        let inputSource = video;
-        if (lightBoostEnabled) {
-          procCtx.filter = 'brightness(135%) contrast(125%)';
-          procCtx.drawImage(video, 0, 0, w, h);
-          inputSource = procCanvas;
-          // Auch das sichtbare Video leicht aufhellen zur Kontrolle
-          video.style.filter = 'brightness(125%) contrast(115%)';
-        } else {
-          video.style.filter = 'none';
-        }
-
-        const results = poseLandmarker.detectForVideo(inputSource, performance.now());
-
-        if (results.landmarks && results.landmarks.length > 0) {
-          const lm = results.landmarks[0];
-          // 23=L.Hüfte, 24=R.Hüfte, 25=L.Knie, 26=R.Knie, 27=L.Knöchel, 28=R.Knöchel
-          const lHip = lm[23], rHip = lm[24];
-          const lKnee = lm[25], rKnee = lm[26];
-          const lAnkle = lm[27], rAnkle = lm[28];
-
-          // Prüfen, ob Knie UND Hüfte sichtbar sind (verhindert Fehlmessungen an Tischkanten/Schatten)
-          const legsVisible = lKnee.visibility > 0.45 && rKnee.visibility > 0.45 && 
-                              lHip.visibility > 0.45 && rHip.visibility > 0.45;
-
-          if (legsVisible) {
-            stableFrames++;
-
-            // Kombinierten Schwerpunkt pro Bein berechnen (Hüfte + Knie + Knöchel)
-            // Durch Einbeziehen der Hüfte bleibt die Messung stabil, auch wenn man die Kamera neigt!
-            const rawL = {
-              x: lKnee.x,
-              y: (lKnee.y * 0.65 + lAnkle.y * 0.35) - (lHip.y * 0.25),
-              visibility: lKnee.visibility
-            };
-            const rawR = {
-              x: rKnee.x,
-              y: (rKnee.y * 0.65 + rAnkle.y * 0.35) - (rHip.y * 0.25),
-              visibility: rKnee.visibility
-            };
-
-            smoothL = smoothPoint(smoothL, rawL);
-            smoothR = smoothPoint(smoothR, rawR);
-
-            // Erst zählen, wenn KI sich nach Kamera-Ausrichtung 8 Frames lang gefangen hat
-            if (stableFrames > 8) {
-              statusTextEl.textContent = "Beine erfasst – bereit";
-              statusDotEl.style.background = "#10b981";
-
-              const rawDiff = smoothR.y - smoothL.y;
-
-              // Dynamische Nullpunkt-Kalibrierung (gleicht schräg stehendes Handy automatisch aus!)
-              diffHistory.push(rawDiff);
-              if (diffHistory.length > 45) diffHistory.shift();
-              const baseline = diffHistory.reduce((a, b) => a + b, 0) / diffHistory.length;
-              const centeredDiff = rawDiff - baseline;
-
-              // Schwellenwert relativ zur Beinlänge (Hüfte bis Knie) skalieren -> funktioniert nah & fern!
-              const legLength = Math.max(0.1, Math.abs(lKnee.y - lHip.y));
-              const dynamicThreshold = threshold * (legLength / 0.22);
-
-              if (now - lastStepTime > MIN_STEP_INTERVAL_MS) {
-                if (centeredDiff > dynamicThreshold && activeLeg !== 'left') {
-                  activeLeg = 'left';
-                  registerStep(now);
-                } else if (centeredDiff < -dynamicThreshold && activeLeg !== 'right') {
-                  activeLeg = 'right';
-                  registerStep(now);
-                }
-              }
-            } else {
-              statusTextEl.textContent = "Kalibriere Position...";
-              statusDotEl.style.background = "#3b82f6";
-            }
-
-            // Bein-Linien & geglättete Punkte zeichnen
-            drawLegSkeleton(lHip, lKnee, lAnkle, activeLeg === 'left' ? '#10b981' : '#ffffff');
-            drawLegSkeleton(rHip, rKnee, rAnkle, activeLeg === 'right' ? '#10b981' : '#ffffff');
-
-          } else {
-            resetTrackingState();
-            statusTextEl.textContent = "Beine nicht komplett im Bild";
-            statusDotEl.style.background = "#f59e0b";
+        if (!bgBuffer) {
+          bgBuffer = new Float32Array(PROC_W * PROC_H);
+          for (let i = 0; i < PROC_W * PROC_H; i++) {
+            const idx = i * 4;
+            bgBuffer[i] = (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3;
           }
+        }
+
+        const yStart = Math.floor(PROC_H * 0.42);
+        const yEnd = Math.floor(PROC_H * 0.94);
+
+        const userLeftEnergy = analyzeZone(frame, Math.floor(PROC_W * 0.54), Math.floor(PROC_W * 0.94), yStart, yEnd);
+        const userRightEnergy = analyzeZone(frame, Math.floor(PROC_W * 0.06), Math.floor(PROC_W * 0.46), yStart, yEnd);
+
+        zoneState.left.energy = userLeftEnergy;
+        zoneState.right.energy = userRightEnergy;
+
+        evaluateZone('left', userLeftEnergy, now, 620);
+        evaluateZone('right', userRightEnergy, now, 740);
+
+        if (now - lastMovementTime < PAUSE_AFTER_MS && stepCount > 0) {
+          activeTimeMs += dt;
+          timerDisplay.classList.remove('paused');
+          statusBadge.textContent = '● Aktiv';
+          statusBadge.style.background = '#ecfdf5';
+          statusBadge.style.color = '#059669';
         } else {
-          resetTrackingState();
-          statusTextEl.textContent = "Person wird gesucht...";
-          statusDotEl.style.background = "#ef4444";
+          timerDisplay.classList.add('paused');
+          statusBadge.textContent = '❚❚ Pausiert';
+          statusBadge.style.background = '#f3f4f6';
+          statusBadge.style.color = '#6b7280';
+        }
+        updateTimerText();
+        drawOverlay();
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    function analyzeZone(frame, x1, x2, y1, y2) {
+      let diffSum = 0;
+      let count = 0;
+      const adaptRate = 0.08;
+
+      for (let y = y1; y < y2; y++) {
+        for (let x = x1; x < x2; x++) {
+          const i = y * PROC_W + x;
+          const idx = i * 4;
+          const lum = (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3;
+          const diff = Math.abs(lum - bgBuffer[i]);
+
+          if (diff > 10) {
+            diffSum += diff;
+          }
+          bgBuffer[i] = bgBuffer[i] * (1 - adaptRate) + lum * adaptRate;
+          count++;
         }
       }
-
-      requestAnimationFrame(predictLoop);
+      return Math.min(100, (diffSum / count) * 2.2);
     }
 
-    function registerStep(now) {
-      stepCount++;
-      lastStepTime = now;
-      stepCountEl.textContent = stepCount;
-      playClick();
-    }
+    function evaluateZone(side, energy, now, pitch) {
+      const st = zoneState[side];
+      const releaseThreshold = threshold * 0.55;
 
-    // Smart-Timer Logik: Läuft nur, solange innerhalb der letzten 1.8s ein Schritt gezählt wurde
-    function updateSmartTimer(now) {
-      const dt = (now - lastTimerTick) / 1000;
-      lastTimerTick = now;
+      if (!st.triggered && energy >= threshold && (now - st.lastTrigger > MIN_COOLDOWN_MS)) {
+        st.triggered = true;
+        st.lastTrigger = now;
+        st.flash = 1.0;
+        lastMovementTime = now;
 
-      const isMoving = (lastStepTime > 0) && ((now - lastStepTime) < MOVEMENT_TIMEOUT_MS);
-
-      if (isMoving) {
-        activeSeconds += dt;
-        timerStateEl.textContent = "LÄUFT";
-        timerStateEl.classList.add('running');
-      } else {
-        timerStateEl.textContent = "PAUSIERT";
-        timerStateEl.classList.remove('running');
+        stepCount++;
+        stepDisplay.textContent = stepCount;
+        playTick(pitch);
+      } else if (st.triggered && energy < releaseThreshold) {
+        st.triggered = false;
       }
 
-      const totalSecs = Math.floor(activeSeconds);
-      const mins = String(Math.floor(totalSecs / 60)).padStart(2, '0');
-      const secs = String(totalSecs % 60).padStart(2, '0');
-      timerDisplayEl.textContent = `${mins}:${secs}`;
+      if (st.flash > 0) {
+        st.flash = Math.max(0, st.flash - 0.12);
+      }
     }
 
-    function drawLegSkeleton(hip, knee, ankle, activeColor) {
-      const w = canvas.width;
-      const h = canvas.height;
+    function drawOverlay() {
+      overlayCanvas.width = video.videoWidth || 640;
+      overlayCanvas.height = video.videoHeight || 480;
+      const W = overlayCanvas.width;
+      const H = overlayCanvas.height;
 
-      // Linie Hüfte -> Knie -> Knöchel
-      ctx.beginPath();
-      ctx.moveTo(hip.x * w, hip.y * h);
-      ctx.lineTo(knee.x * w, knee.y * h);
-      ctx.lineTo(ankle.x * w, ankle.y * h);
-      ctx.strokeStyle = activeColor;
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.stroke();
+      ctx.clearRect(0, 0, W, H);
 
-      // Knie-Punkt
-      ctx.beginPath();
-      ctx.arc(knee.x * w, knee.y * h, 9, 0, 2 * Math.PI);
-      ctx.fillStyle = activeColor;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#0f172a";
-      ctx.stroke();
+      const yTop = H * 0.42;
+      const boxH = H * 0.52;
+      const boxW = W * 0.40;
+
+      drawZoneBox(W * 0.54, yTop, boxW, boxH, zoneState.left, 'LINKS');
+      drawZoneBox(W * 0.06, yTop, boxW, boxH, zoneState.right, 'RECHTS');
     }
 
-    // UI Controls
-    thresholdSlider.addEventListener('input', (e) => {
-      threshold = parseFloat(e.target.value);
-      threshValEl.textContent = threshold.toFixed(3);
+    function drawZoneBox(x, y, w, h, st, label) {
+      const activeAlpha = st.flash;
+      ctx.fillStyle = `rgba(16, 185, 129, ${0.08 + activeAlpha * 0.35})`;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.lineWidth = activeAlpha > 0.1 ? 5 : 3;
+      ctx.strokeStyle = activeAlpha > 0.1 ? '#10b981' : 'rgba(255, 255, 255, 0.75)';
+      ctx.strokeRect(x, y, w, h);
+
+      const barH = (st.energy / 100) * h;
+      ctx.fillStyle = st.energy >= threshold ? 'rgba(16, 185, 129, 0.65)' : 'rgba(59, 130, 246, 0.45)';
+      ctx.fillRect(x, y + h - barH, w, barH);
+
+      const threshY = y + h - (threshold / 100) * h;
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([8, 6]);
+      ctx.moveTo(x, threshY);
+      ctx.lineTo(x + w, threshY);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(x + w / 2, y + 26);
+      ctx.scale(-1, 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    }
+
+    function updateTimerText() {
+      const totalSec = Math.floor(activeTimeMs / 1000);
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const secs = String(totalSec % 60).padStart(2, '0');
+      timerDisplay.textContent = `⏱ ${mins}:${secs}`;
+    }
+
+    threshSlider.addEventListener('input', (e) => {
+      threshold = parseInt(e.target.value, 10);
+      threshLabel.textContent = threshold + '%';
+    });
+
+    document.getElementById('light_btn').addEventListener('click', (e) => {
+      lightBoost = !lightBoost;
+      e.target.classList.toggle('active', lightBoost);
+      e.target.textContent = lightBoost ? '☀️ Licht-Boost' : '🌙 Licht: Normal';
+    });
+
+    document.getElementById('sound_btn').addEventListener('click', (e) => {
+      soundEnabled = !soundEnabled;
+      e.target.classList.toggle('active', soundEnabled);
+      e.target.textContent = soundEnabled ? '🔊 Ton: AN' : '🔇 Ton: AUS';
     });
 
     document.getElementById('reset_btn').addEventListener('click', () => {
       stepCount = 0;
-      activeSeconds = 0;
-      lastStepTime = 0;
-      stepCountEl.textContent = '0';
-      timerDisplayEl.textContent = '00:00';
-      resetTrackingState();
+      activeTimeMs = 0;
+      stepDisplay.textContent = '0';
+      updateTimerText();
+      bgBuffer = null;
     });
-
-    const soundBtn = document.getElementById('sound_btn');
-    soundBtn.addEventListener('click', () => {
-      soundEnabled = !soundEnabled;
-      soundBtn.textContent = soundEnabled ? '🔊 Ton: AN' : '🔇 Ton: AUS';
-      soundBtn.classList.toggle('active', soundEnabled);
-    });
-
-    const lightBtn = document.getElementById('light_btn');
-    const lightTag = document.getElementById('light_boost_tag');
-    lightBtn.addEventListener('click', () => {
-      lightBoostEnabled = !lightBoostEnabled;
-      lightBtn.classList.toggle('active', lightBoostEnabled);
-      lightTag.textContent = lightBoostEnabled ? 'Auto-Licht: AN' : 'Auto-Licht: AUS';
-    });
-
-    initModel();
   </script>
 </body>
 </html>
