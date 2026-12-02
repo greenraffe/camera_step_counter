@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Tippel-Zähler Pro v1.2</title>
+  <title>Tippel-Zähler Pro v1.3</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body {
@@ -162,16 +162,16 @@
     }
 
     .slider-row {
-      margin-bottom: 8px;
+      margin-bottom: 7px;
     }
 
     .slider-label {
       display: flex;
       justify-content: space-between;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
       color: #475569;
-      margin-bottom: 3px;
+      margin-bottom: 2px;
     }
 
     input[type="range"] {
@@ -184,6 +184,7 @@
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 5px;
+      margin-top: 4px;
     }
 
     .btn {
@@ -224,7 +225,7 @@
 
   <div class="header-panel">
     <div class="top-bar">
-      <span class="app-tag">Tippel-Zähler Pro · v1.2</span>
+      <span class="app-tag">Tippel-Zähler Pro · v1.3</span>
       <div class="timer-pill paused" id="timer_display">⏱ 00:00</div>
       <div class="status-pill" id="status_badge">Lade KI...</div>
     </div>
@@ -242,9 +243,9 @@
     </div>
 
     <div id="start_overlay">
-      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro <span style="font-size:15px;color:#059669;">v1.2</span></h2>
+      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro <span style="font-size:15px;color:#059669;">v1.3</span></h2>
       <p id="load_msg" style="color: #475569; margin-top: 10px; font-size: 14px; line-height: 1.45; max-width: 320px;">
-        Initialisiere Bein-Erkennung...
+        Initialisiere Präsenz-Erkennung...
       </p>
       <button id="start_btn" disabled>Bitte warten...</button>
     </div>
@@ -261,15 +262,23 @@
 
     <div class="slider-row">
       <div class="slider-label">
-        <span>Box-Oberkante (weiter rechts = tiefer / nur Unterbein)</span>
-        <span id="top_label">52%</span>
+        <span>Box-Oberkante (weiter rechts = tiefer)</span>
+        <span id="top_label">59%</span>
       </div>
-      <input type="range" id="top_slider" min="35" max="78" value="52">
+      <input type="range" id="top_slider" min="35" max="78" value="59">
+    </div>
+
+    <div class="slider-row">
+      <div class="slider-label">
+        <span>Box-Abstand (weiter rechts = größerer Abstand)</span>
+        <span id="gap_label">10%</span>
+      </div>
+      <input type="range" id="gap_slider" min="0" max="24" value="10">
     </div>
 
     <div class="btn-grid">
       <button class="btn" id="cam_toggle_btn">⏸ Aus</button>
-      <button class="btn active" id="auto_top_btn">📐 Auto-Knie</button>
+      <button class="btn" id="auto_top_btn">📐 Auto-Knie</button>
       <button class="btn active" id="light_btn">☀️ Licht+</button>
       <button class="btn active" id="sound_btn">🔊 Ton</button>
       <button class="btn btn-danger" id="reset_btn">↺ Reset</button>
@@ -302,6 +311,8 @@
     const threshLabel = document.getElementById('thresh_label');
     const topSlider = document.getElementById('top_slider');
     const topLabel = document.getElementById('top_label');
+    const gapSlider = document.getElementById('gap_slider');
+    const gapLabel = document.getElementById('gap_label');
     const startOverlay = document.getElementById('start_overlay');
     const pausedOverlay = document.getElementById('paused_overlay');
     const startBtn = document.getElementById('start_btn');
@@ -315,9 +326,10 @@
 
     let stepCount = 0;
     let threshold = parseInt(threshSlider.value, 10);
-    let manualTopRatio = parseInt(topSlider.value, 10) / 100; // 0.35 .. 0.78
+    let manualTopRatio = parseInt(topSlider.value, 10) / 100; // Standard 0.59
     let effectiveTopRatio = manualTopRatio;
-    let autoKneeHeight = true;
+    let gapRatio = parseInt(gapSlider.value, 10) / 100; // Abstand der Innenkanten von der Mitte (0.50)
+    let autoKneeHeight = false; // Standardmäßig aus wie gewünscht
     let lightBoost = true;
     let soundEnabled = true;
 
@@ -326,7 +338,7 @@
     let lastMovementTime = 0;
     const PAUSE_AFTER_MS = 1800;
 
-    let legsConfirmed = false;
+    let personPresent = false;
     let validFrameStreak = 0;
     let lostFrameStreak = 0;
     let lastAiTime = 0;
@@ -337,8 +349,8 @@
     const MIN_STEP_INTERVAL_MS = 135;
 
     const zoneState = {
-      left: { flash: 0, energy: 0, prevKneeY: null },
-      right: { flash: 0, energy: 0, prevKneeY: null }
+      left: { flash: 0, energy: 0 },
+      right: { flash: 0, energy: 0 }
     };
 
     let audioCtx = null;
@@ -360,10 +372,15 @@
     function getZones() {
       const yMin = effectiveTopRatio;
       const yMax = 0.98;
-      // Etwas schmalere Innenkante (0.52 / 0.48), damit benachbarte Beinbewegungen klarer getrennt sind
+      // Durch CSS-Spiegelung (scaleX(-1)) ist x > 0.5 links und x < 0.5 rechts.
+      // Mit gapRatio schieben wir beide Innenkanten nach außen (z. B. 0.55 und 0.45 bei 10%).
+      const halfGap = gapRatio / 2;
+      const leftInner  = Math.min(0.75, 0.50 + halfGap);
+      const rightInner = Math.max(0.25, 0.50 - halfGap);
+
       return {
-        left:  { xMin: 0.52, xMax: 0.96, yMin, yMax },
-        right: { xMin: 0.04, xMax: 0.48, yMin, yMax }
+        left:  { xMin: leftInner,  xMax: 0.97,       yMin, yMax },
+        right: { xMin: 0.03,       xMax: rightInner, yMin, yMax }
       };
     }
 
@@ -379,11 +396,11 @@
           },
           runningMode: "VIDEO",
           numPoses: 1,
-          minPoseDetectionConfidence: 0.3,
-          minPosePresenceConfidence: 0.3,
-          minTrackingConfidence: 0.3
+          minPoseDetectionConfidence: 0.25,
+          minPosePresenceConfidence: 0.25,
+          minTrackingConfidence: 0.25
         });
-        loadMsg.textContent = "Stelle deine Unterschenkel/Knie in die unteren Bereiche (Links & Rechts).";
+        loadMsg.textContent = "Stelle dich mit den Beinen ins Bild. Die KI prüft grob deine Anwesenheit, gezählt wird über die Boxen.";
         startBtn.textContent = "Kamera starten";
         startBtn.disabled = false;
       } catch (err) {
@@ -417,7 +434,7 @@
 
     function stopCamera() {
       isCameraOn = false;
-      legsConfirmed = false;
+      personPresent = false;
       validFrameStreak = 0;
       if (stream) {
         stream.getTracks().forEach(t => t.stop());
@@ -438,78 +455,43 @@
       else startCamera();
     });
 
-    function isInsideHorizontal(pt, z, pad = 0.04) {
-      return pt.x >= z.xMin - pad && pt.x <= z.xMax + pad && pt.y >= 0.25 && pt.y <= 1.02;
-    }
-
     function loop(now) {
       if (!isCameraOn) return;
       const dt = now - lastFrameTime;
       lastFrameTime = now;
 
-      const zones = getZones();
-
       if (video.readyState >= 2) {
-        if (now - lastAiTime > 50) {
+        // Rudimentäre Anwesenheitsprüfung: Erkennt grob, ob eine Person / Beine im Bild sind
+        if (now - lastAiTime > 65) {
           lastAiTime = now;
           aiCtx.filter = lightBoost ? 'brightness(1.22) contrast(1.08)' : 'brightness(1.05)';
           aiCtx.drawImage(video, 0, 0, aiCanvas.width, aiCanvas.height);
 
           const results = poseLandmarker.detectForVideo(aiCanvas, now);
-          let frameValid = false;
+          let frameHasPerson = false;
           let detectedKneeYs = [];
 
           if (results.landmarks && results.landmarks.length > 0) {
             const lm = results.landmarks[0];
-            const kL = lm[25];
-            const kR = lm[26];
-            const aL = lm[27];
-            const aR = lm[28];
-
-            const hasLeftLeg =
-              (kL && (kL.visibility ?? 0.5) > 0.2 && isInsideHorizontal(kL, zones.left)) ||
-              (aL && (aL.visibility ?? 0.5) > 0.2 && isInsideHorizontal(aL, zones.left));
-
-            const hasRightLeg =
-              (kR && (kR.visibility ?? 0.5) > 0.2 && isInsideHorizontal(kR, zones.right)) ||
-              (aR && (aR.visibility ?? 0.5) > 0.2 && isInsideHorizontal(aR, zones.right));
-
-            if (hasLeftLeg && hasRightLeg) {
-              frameValid = true;
+            // Alle relevanten Unterkörper-/Körper-Punkte grob prüfen (Hüften 23/24, Knie 25/26, Knöchel 27/28)
+            const lowerBodyPts = [lm[23], lm[24], lm[25], lm[26], lm[27], lm[28]].filter(
+              p => p && (p.visibility ?? 0.5) > 0.12 && p.y >= 0.25 && p.y <= 1.05
+            );
+            if (lowerBodyPts.length >= 1) {
+              frameHasPerson = true;
             }
 
-            if (kL && (kL.visibility ?? 0.5) > 0.25 && kL.y > 0.32 && kL.y < 0.85) {
-              detectedKneeYs.push(kL.y);
+            if (lm[25] && (lm[25].visibility ?? 0.5) > 0.2 && lm[25].y > 0.35 && lm[25].y < 0.85) {
+              detectedKneeYs.push(lm[25].y);
             }
-            if (kR && (kR.visibility ?? 0.5) > 0.25 && kR.y > 0.32 && kR.y < 0.85) {
-              detectedKneeYs.push(kR.y);
-            }
-
-            if (kL && (kL.visibility ?? 0.5) > 0.2) {
-              if (zoneState.left.prevKneeY !== null) {
-                const liftL = Math.max(0, (zoneState.left.prevKneeY - kL.y) * 850);
-                zoneState.left.energy = Math.max(zoneState.left.energy, liftL);
-              }
-              zoneState.left.prevKneeY = kL.y;
-            } else {
-              zoneState.left.prevKneeY = null;
-            }
-
-            if (kR && (kR.visibility ?? 0.5) > 0.2) {
-              if (zoneState.right.prevKneeY !== null) {
-                const liftR = Math.max(0, (zoneState.right.prevKneeY - kR.y) * 850);
-                zoneState.right.energy = Math.max(zoneState.right.energy, liftR);
-              }
-              zoneState.right.prevKneeY = kR.y;
-            } else {
-              zoneState.right.prevKneeY = null;
+            if (lm[26] && (lm[26].visibility ?? 0.5) > 0.2 && lm[26].y > 0.35 && lm[26].y < 0.85) {
+              detectedKneeYs.push(lm[26].y);
             }
           }
 
           if (autoKneeHeight && detectedKneeYs.length > 0) {
             const avgKneeY = detectedKneeYs.reduce((a, b) => a + b, 0) / detectedKneeYs.length;
-            // Box-Oberkante knapp über Kniehöhe setzen, aber nicht höher als 42% und nicht tiefer als 75%
-            const targetTop = Math.min(0.75, Math.max(0.42, avgKneeY - 0.03));
+            const targetTop = Math.min(0.75, Math.max(0.45, avgKneeY - 0.02));
             effectiveTopRatio = effectiveTopRatio * 0.75 + targetTop * 0.25;
             topLabel.textContent = Math.round(effectiveTopRatio * 100) + '% (Auto)';
           } else {
@@ -517,17 +499,15 @@
             topLabel.textContent = Math.round(manualTopRatio * 100) + '%';
           }
 
-          if (frameValid) {
+          if (frameHasPerson) {
             validFrameStreak++;
             lostFrameStreak = 0;
-            if (validFrameStreak >= 2) legsConfirmed = true;
+            if (validFrameStreak >= 1) personPresent = true;
           } else {
             lostFrameStreak++;
             validFrameStreak = 0;
-            if (lostFrameStreak >= 14) {
-              legsConfirmed = false;
-              zoneState.left.prevKneeY = null;
-              zoneState.right.prevKneeY = null;
+            if (lostFrameStreak >= 20) {
+              personPresent = false;
             }
           }
         }
@@ -543,22 +523,29 @@
 
           zoneState.left.energy  = zoneState.left.energy * 0.35 + motionL * 0.65;
           zoneState.right.energy = zoneState.right.energy * 0.35 + motionR * 0.65;
+
+          // Fallback: Falls im dunklen Raum die KI mal gar nichts sieht, aber klare Bewegung in den Boxen stattfindet,
+          // trotzdem nicht komplett blockieren, wenn schon einmal eine Person erkannt wurde oder deutliche Bewegung da ist
+          if (!personPresent && (motionL > 14 || motionR > 14)) {
+            personPresent = true;
+            lostFrameStreak = 0;
+          }
         }
         prevFrame = new Uint8ClampedArray(currFrame);
 
-        if (legsConfirmed) {
+        if (personPresent) {
           statusBadge.textContent = '✅ Bereit zum Zählen';
           statusBadge.classList.add('ready');
 
           evaluateSide('left', now, 620);
           evaluateSide('right', now, 740);
         } else {
-          statusBadge.textContent = '🚫 Beine ins Raster stellen';
+          statusBadge.textContent = '🚫 Person im Bild fehlt';
           statusBadge.classList.remove('ready');
           lastActiveLeg = null;
         }
 
-        if (legsConfirmed && (now - lastMovementTime < PAUSE_AFTER_MS) && stepCount > 0) {
+        if (personPresent && (now - lastMovementTime < PAUSE_AFTER_MS) && stepCount > 0) {
           activeTimeMs += dt;
           timerDisplay.classList.remove('paused');
         } else {
@@ -586,7 +573,6 @@
           const d = Math.abs(curr[idx] - prev[idx]) +
                     Math.abs(curr[idx + 1] - prev[idx + 1]) +
                     Math.abs(curr[idx + 2] - prev[idx + 2]);
-          // Höhere Pixel-Differenzschwelle (28) filtert Kamera-/Lichtrauschen und leichte Arm-Streifen heraus
           if (d > 28) sum += d / 3;
           count++;
         }
@@ -598,7 +584,6 @@
       const st = zoneState[side];
       const otherSide = side === 'left' ? 'right' : 'left';
 
-      // Deutlichere Dominanz gegenüber der anderen Seite (1.35x) verhindert Mitwackeln/Fehlalarme
       if (
         st.energy >= threshold &&
         st.energy > zoneState[otherSide].energy * 1.35 &&
@@ -637,7 +622,7 @@
       const w = (z.xMax - z.xMin) * W;
       const h = (z.yMax - z.yMin) * H;
 
-      if (legsConfirmed) {
+      if (personPresent) {
         ctx.fillStyle = `rgba(16, 185, 129, ${0.05 + st.flash * 0.35})`;
       } else {
         ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
@@ -645,7 +630,7 @@
       ctx.fillRect(x, y, w, h);
 
       ctx.lineWidth = st.flash > 0.1 ? 5 : 3;
-      ctx.strokeStyle = legsConfirmed
+      ctx.strokeStyle = personPresent
         ? (st.flash > 0.1 ? '#34d399' : 'rgba(16, 185, 129, 0.85)')
         : 'rgba(239, 68, 68, 0.85)';
       ctx.strokeRect(x, y, w, h);
@@ -678,6 +663,12 @@
         effectiveTopRatio = manualTopRatio;
         topLabel.textContent = Math.round(manualTopRatio * 100) + '%';
       }
+    });
+
+    gapSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      gapRatio = val / 100;
+      gapLabel.textContent = val + '%';
     });
 
     autoTopBtn.addEventListener('click', () => {
