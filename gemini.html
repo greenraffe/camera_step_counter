@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Tippel-Zähler Pro v1.4</title>
+  <title>Tippel-Zähler Pro v1.5</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body {
@@ -26,23 +26,33 @@
       z-index: 10;
     }
 
-    .top-bar {
+    .title-row {
       width: 100%;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 6px;
-      margin-bottom: 2px;
-      flex-wrap: wrap;
+      min-height: 26px;
     }
 
     .app-tag {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 800;
       color: #334155;
       background: #f1f5f9;
       padding: 4px 10px;
       border-radius: 20px;
+      white-space: nowrap;
+    }
+
+    .sub-status-row {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      height: 28px;
+      margin-top: 3px;
+      overflow: hidden;
     }
 
     .timer-pill {
@@ -50,9 +60,11 @@
       color: #1d4ed8;
       padding: 4px 10px;
       border-radius: 20px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .timer-pill.paused {
@@ -67,7 +79,10 @@
       border-radius: 20px;
       background: #fef2f2;
       color: #dc2626;
-      transition: all 0.2s ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
 
     .status-pill.ready {
@@ -182,18 +197,18 @@
 
     .btn-grid {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 5px;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
       margin-top: 4px;
     }
 
     .btn {
-      padding: 9px 3px;
+      padding: 9px 4px;
       border: 1px solid #cbd5e1;
       border-radius: 10px;
       background: #f8fafc;
       color: #1e293b;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       text-align: center;
@@ -224,8 +239,10 @@
 <body>
 
   <div class="header-panel">
-    <div class="top-bar">
-      <span class="app-tag">Tippel-Zähler Pro · v1.4</span>
+    <div class="title-row">
+      <span class="app-tag">Tippel-Zähler Pro · v1.5</span>
+    </div>
+    <div class="sub-status-row">
       <div class="timer-pill paused" id="timer_display">⏱ 00:00</div>
       <div class="status-pill" id="status_badge">Lade KI...</div>
     </div>
@@ -243,7 +260,7 @@
     </div>
 
     <div id="start_overlay">
-      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro <span style="font-size:15px;color:#059669;">v1.4</span></h2>
+      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro <span style="font-size:15px;color:#059669;">v1.5</span></h2>
       <p id="load_msg" style="color: #475569; margin-top: 10px; font-size: 14px; line-height: 1.45; max-width: 320px;">
         Initialisiere Bein-Rahmenfilter...
       </p>
@@ -278,7 +295,6 @@
 
     <div class="btn-grid">
       <button class="btn" id="cam_toggle_btn">⏸ Aus</button>
-      <button class="btn" id="auto_top_btn">📐 Auto-Knie</button>
       <button class="btn active" id="light_btn">☀️ Licht+</button>
       <button class="btn active" id="sound_btn">🔊 Ton</button>
       <button class="btn btn-danger" id="reset_btn">↺ Reset</button>
@@ -318,7 +334,6 @@
     const startBtn = document.getElementById('start_btn');
     const loadMsg = document.getElementById('load_msg');
     const camToggleBtn = document.getElementById('cam_toggle_btn');
-    const autoTopBtn = document.getElementById('auto_top_btn');
 
     let poseLandmarker = null;
     let stream = null;
@@ -326,10 +341,8 @@
 
     let stepCount = 0;
     let threshold = parseInt(threshSlider.value, 10);
-    let manualTopRatio = parseInt(topSlider.value, 10) / 100; // Standard 0.59
-    let effectiveTopRatio = manualTopRatio;
+    let topRatio = parseInt(topSlider.value, 10) / 100; // Standard 0.59
     let gapRatio = parseInt(gapSlider.value, 10) / 100; // 0.00 .. 0.36
-    let autoKneeHeight = false;
     let lightBoost = true;
     let soundEnabled = true;
 
@@ -370,7 +383,7 @@
     }
 
     function getZones() {
-      const yMin = effectiveTopRatio;
+      const yMin = topRatio;
       const yMax = 0.98;
       const halfGap = gapRatio / 2;
       const leftInner  = Math.min(0.82, 0.50 + halfGap);
@@ -454,36 +467,21 @@
     });
 
     function checkLegsInFrame(landmarks) {
-      if (!landmarks || landmarks.length === 0) return { ok: false, kneeYs: [] };
+      if (!landmarks || landmarks.length === 0) return false;
       const lm = landmarks[0];
 
-      // Knie (25, 26) und Knöchel (27, 28) im unteren Bildbereich prüfen
       const legPoints = [lm[25], lm[26], lm[27], lm[28]].filter(
         p => p && (p.visibility ?? 0.5) > 0.25 && p.y >= 0.42 && p.y <= 1.05 && p.x >= 0.02 && p.x <= 0.98
       );
 
-      // Prüfen, ob das Bild eher nach Gesicht/Kopf-Nahaufnahme aussieht (Gesichtspunkte 0..10 sehr groß/zentral und gar keine unteren Beinpunkte)
       const facePoints = [lm[0], lm[2], lm[5], lm[7], lm[8]].filter(
         p => p && (p.visibility ?? 0.5) > 0.4
       );
-      const looksLikeCloseFaceOnly = facePoints.length >= 3 && legPoints.length === 0;
-
-      if (looksLikeCloseFaceOnly) {
-        return { ok: false, kneeYs: [] };
+      if (facePoints.length >= 3 && legPoints.length === 0) {
+        return false;
       }
 
-      // Mindestens ein Knie oder Knöchel im unteren Bereich muss erkannt sein
-      const ok = legPoints.length >= 1;
-
-      const kneeYs = [];
-      if (lm[25] && (lm[25].visibility ?? 0.5) > 0.25 && lm[25].y >= 0.38 && lm[25].y <= 0.88) {
-        kneeYs.push(lm[25].y);
-      }
-      if (lm[26] && (lm[26].visibility ?? 0.5) > 0.25 && lm[26].y >= 0.38 && lm[26].y <= 0.88) {
-        kneeYs.push(lm[26].y);
-      }
-
-      return { ok, kneeYs };
+      return legPoints.length >= 1;
     }
 
     function loop(now) {
@@ -498,17 +496,7 @@
           aiCtx.drawImage(video, 0, 0, aiCanvas.width, aiCanvas.height);
 
           const results = poseLandmarker.detectForVideo(aiCanvas, now);
-          const { ok: frameHasLegs, kneeYs } = checkLegsInFrame(results.landmarks);
-
-          if (autoKneeHeight && kneeYs.length > 0) {
-            const avgKneeY = kneeYs.reduce((a, b) => a + b, 0) / kneeYs.length;
-            const targetTop = Math.min(0.75, Math.max(0.45, avgKneeY - 0.02));
-            effectiveTopRatio = effectiveTopRatio * 0.75 + targetTop * 0.25;
-            topLabel.textContent = Math.round(effectiveTopRatio * 100) + '% (Auto)';
-          } else {
-            effectiveTopRatio = manualTopRatio;
-            topLabel.textContent = Math.round(manualTopRatio * 100) + '%';
-          }
+          const frameHasLegs = checkLegsInFrame(results.landmarks);
 
           if (frameHasLegs) {
             validFrameStreak++;
@@ -517,7 +505,6 @@
           } else {
             lostFrameStreak++;
             validFrameStreak = 0;
-            // Schnelleres Sperren (6 Checks ≈ 0,4s), wenn die Kamera weggedreht wird
             if (lostFrameStreak >= 6) {
               legsFramedProperly = false;
             }
@@ -663,26 +650,14 @@
     });
 
     topSlider.addEventListener('input', (e) => {
-      manualTopRatio = parseInt(e.target.value, 10) / 100;
-      if (!autoKneeHeight) {
-        effectiveTopRatio = manualTopRatio;
-        topLabel.textContent = Math.round(manualTopRatio * 100) + '%';
-      }
+      topRatio = parseInt(e.target.value, 10) / 100;
+      topLabel.textContent = Math.round(topRatio * 100) + '%';
     });
 
     gapSlider.addEventListener('input', (e) => {
       const val = parseInt(e.target.value, 10);
       gapRatio = val / 100;
       gapLabel.textContent = val + '%';
-    });
-
-    autoTopBtn.addEventListener('click', () => {
-      autoKneeHeight = !autoKneeHeight;
-      autoTopBtn.classList.toggle('active', autoKneeHeight);
-      if (!autoKneeHeight) {
-        effectiveTopRatio = manualTopRatio;
-        topLabel.textContent = Math.round(manualTopRatio * 100) + '%';
-      }
     });
 
     document.getElementById('light_btn').addEventListener('click', (e) => {
