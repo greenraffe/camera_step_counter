@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Tippel-Zähler Pro v1.5</title>
+  <title>Tippel-Zähler Pro v1.6</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body {
@@ -42,6 +42,20 @@
       padding: 4px 10px;
       border-radius: 20px;
       white-space: nowrap;
+    }
+
+    .rec-indicator {
+      font-size: 11px;
+      font-weight: 700;
+      color: #dc2626;
+      background: #fef2f2;
+      padding: 3px 8px;
+      border-radius: 12px;
+      display: none;
+    }
+
+    .rec-indicator.active {
+      display: inline-block;
     }
 
     .sub-status-row {
@@ -197,18 +211,18 @@
 
     .btn-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
       margin-top: 4px;
     }
 
     .btn {
-      padding: 9px 4px;
+      padding: 9px 3px;
       border: 1px solid #cbd5e1;
       border-radius: 10px;
       background: #f8fafc;
       color: #1e293b;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 700;
       cursor: pointer;
       text-align: center;
@@ -221,6 +235,12 @@
       background: #10b981;
       color: #ffffff;
       border-color: #10b981;
+    }
+
+    .btn-rec {
+      background: #fee2e2;
+      color: #b91c1c;
+      border-color: #fecaca;
     }
 
     .btn-warn {
@@ -240,7 +260,8 @@
 
   <div class="header-panel">
     <div class="title-row">
-      <span class="app-tag">Tippel-Zähler Pro · v1.5</span>
+      <span class="app-tag">Tippel-Zähler Pro · v1.6</span>
+      <span class="rec-indicator" id="rec_badge">⏺ LOG AKTIV (0)</span>
     </div>
     <div class="sub-status-row">
       <div class="timer-pill paused" id="timer_display">⏱ 00:00</div>
@@ -256,11 +277,11 @@
     <div id="paused_overlay">
       <div style="font-size: 36px;">📷</div>
       <div style="font-size: 18px; font-weight: 700;">Kamera pausiert</div>
-      <div style="font-size: 13px; color: #94a3b8;">Tippe unten auf „Kamera An“ zum Fortsetzen</div>
+      <div style="font-size: 13px; color: #94a3b8;">Tippe unten auf „An“ zum Fortsetzen</div>
     </div>
 
     <div id="start_overlay">
-      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro <span style="font-size:15px;color:#059669;">v1.5</span></h2>
+      <h2 style="font-size: 23px; color: #0f172a;">Tippel-Zähler Pro <span style="font-size:15px;color:#059669;">v1.6</span></h2>
       <p id="load_msg" style="color: #475569; margin-top: 10px; font-size: 14px; line-height: 1.45; max-width: 320px;">
         Initialisiere Bein-Rahmenfilter...
       </p>
@@ -295,6 +316,7 @@
 
     <div class="btn-grid">
       <button class="btn" id="cam_toggle_btn">⏸ Aus</button>
+      <button class="btn" id="log_btn">⏺ Log</button>
       <button class="btn active" id="light_btn">☀️ Licht+</button>
       <button class="btn active" id="sound_btn">🔊 Ton</button>
       <button class="btn btn-danger" id="reset_btn">↺ Reset</button>
@@ -323,6 +345,7 @@
     const stepDisplay = document.getElementById('step_display');
     const timerDisplay = document.getElementById('timer_display');
     const statusBadge = document.getElementById('status_badge');
+    const recBadge = document.getElementById('rec_badge');
     const threshSlider = document.getElementById('thresh_slider');
     const threshLabel = document.getElementById('thresh_label');
     const topSlider = document.getElementById('top_slider');
@@ -334,6 +357,7 @@
     const startBtn = document.getElementById('start_btn');
     const loadMsg = document.getElementById('load_msg');
     const camToggleBtn = document.getElementById('cam_toggle_btn');
+    const logBtn = document.getElementById('log_btn');
 
     let poseLandmarker = null;
     let stream = null;
@@ -341,8 +365,8 @@
 
     let stepCount = 0;
     let threshold = parseInt(threshSlider.value, 10);
-    let topRatio = parseInt(topSlider.value, 10) / 100; // Standard 0.59
-    let gapRatio = parseInt(gapSlider.value, 10) / 100; // 0.00 .. 0.36
+    let topRatio = parseInt(topSlider.value, 10) / 100;
+    let gapRatio = parseInt(gapSlider.value, 10) / 100;
     let lightBoost = true;
     let soundEnabled = true;
 
@@ -355,6 +379,7 @@
     let validFrameStreak = 0;
     let lostFrameStreak = 0;
     let lastAiTime = 0;
+    let lastAiSnapshot = null;
 
     let prevFrame = null;
     let lastActiveLeg = null;
@@ -362,9 +387,14 @@
     const MIN_STEP_INTERVAL_MS = 150;
 
     const zoneState = {
-      left: { flash: 0, energy: 0 },
-      right: { flash: 0, energy: 0 }
+      left: { flash: 0, energy: 0, rawMotion: 0 },
+      right: { flash: 0, energy: 0, rawMotion: 0 }
     };
+
+    // Diagnose-Logger
+    let isLogging = false;
+    let logData = null;
+    let lastLogSampleTime = 0;
 
     let audioCtx = null;
     function playTick(pitch = 660) {
@@ -407,9 +437,9 @@
           },
           runningMode: "VIDEO",
           numPoses: 1,
-          minPoseDetectionConfidence: 0.3,
-          minPosePresenceConfidence: 0.3,
-          minTrackingConfidence: 0.3
+          minPoseDetectionConfidence: 0.25,
+          minPosePresenceConfidence: 0.25,
+          minTrackingConfidence: 0.25
         });
         loadMsg.textContent = "Richte die Kamera so aus, dass deine Beine im unteren Bildbereich sichtbar sind.";
         startBtn.textContent = "Kamera starten";
@@ -466,22 +496,50 @@
       else startCamera();
     });
 
-    function checkLegsInFrame(landmarks) {
-      if (!landmarks || landmarks.length === 0) return false;
+    function inspectLandmarks(landmarks) {
+      if (!landmarks || landmarks.length === 0) {
+        return { ok: false, reason: 'no_pose', points: {} };
+      }
       const lm = landmarks[0];
+      const pick = (idx) => lm[idx] ? {
+        x: +lm[idx].x.toFixed(3),
+        y: +lm[idx].y.toFixed(3),
+        v: +(lm[idx].visibility ?? 0).toFixed(3)
+      } : null;
 
-      const legPoints = [lm[25], lm[26], lm[27], lm[28]].filter(
-        p => p && (p.visibility ?? 0.5) > 0.25 && p.y >= 0.42 && p.y <= 1.05 && p.x >= 0.02 && p.x <= 0.98
+      const points = {
+        nose: pick(0),
+        hipL: pick(23), hipR: pick(24),
+        kneeL: pick(25), kneeR: pick(26),
+        ankleL: pick(27), ankleR: pick(28)
+      };
+
+      // Hüfte (23/24), Knie (25/26) und Knöchel (27/28) mit etwas niedrigerer Schwelle (0.18) prüfen
+      const lowerPts = [lm[23], lm[24], lm[25], lm[26], lm[27], lm[28]].filter(
+        p => p && (p.visibility ?? 0.5) > 0.18 && p.y >= 0.32 && p.y <= 1.08 && p.x >= 0.01 && p.x <= 0.99
       );
 
       const facePoints = [lm[0], lm[2], lm[5], lm[7], lm[8]].filter(
-        p => p && (p.visibility ?? 0.5) > 0.4
+        p => p && (p.visibility ?? 0.5) > 0.45
       );
-      if (facePoints.length >= 3 && legPoints.length === 0) {
-        return false;
+
+      if (facePoints.length >= 3 && lowerPts.length === 0) {
+        return { ok: false, reason: 'face_only', points };
       }
 
-      return legPoints.length >= 1;
+      const ok = lowerPts.length >= 1;
+      return { ok, reason: ok ? 'ok' : 'no_lower_body', points };
+    }
+
+    function recordEvent(type, extra = {}) {
+      if (!isLogging || !logData) return;
+      logData.events.push({
+        t_ms: Math.round(performance.now() - logData.startedAtPerf),
+        type,
+        stepCount,
+        legsFramedProperly,
+        ...extra
+      });
     }
 
     function loop(now) {
@@ -496,18 +554,29 @@
           aiCtx.drawImage(video, 0, 0, aiCanvas.width, aiCanvas.height);
 
           const results = poseLandmarker.detectForVideo(aiCanvas, now);
-          const frameHasLegs = checkLegsInFrame(results.landmarks);
+          const inspection = inspectLandmarks(results.landmarks);
+          lastAiSnapshot = inspection;
 
-          if (frameHasLegs) {
+          const prevStatus = legsFramedProperly;
+          if (inspection.ok) {
             validFrameStreak++;
             lostFrameStreak = 0;
             if (validFrameStreak >= 2) legsFramedProperly = true;
           } else {
             lostFrameStreak++;
             validFrameStreak = 0;
-            if (lostFrameStreak >= 6) {
+            // Etwas längerer Nachlauf (16 Checks ≈ 1,05s), damit kurze Knie-Aussetzer beim Tippeln nicht sperren
+            if (lostFrameStreak >= 16) {
               legsFramedProperly = false;
             }
+          }
+
+          if (prevStatus !== legsFramedProperly) {
+            recordEvent('framing_change', {
+              to: legsFramedProperly,
+              reason: inspection.reason,
+              lostFrameStreak
+            });
           }
         }
 
@@ -519,6 +588,9 @@
         if (prevFrame) {
           const motionL = computeZoneMotion(currFrame, prevFrame, activeZones.left);
           const motionR = computeZoneMotion(currFrame, prevFrame, activeZones.right);
+
+          zoneState.left.rawMotion = motionL;
+          zoneState.right.rawMotion = motionR;
 
           zoneState.left.energy  = zoneState.left.energy * 0.4 + motionL * 0.6;
           zoneState.right.energy = zoneState.right.energy * 0.4 + motionR * 0.6;
@@ -544,6 +616,23 @@
           timerDisplay.classList.add('paused');
         }
         updateTimerText();
+
+        if (isLogging && logData && (now - lastLogSampleTime >= 100)) {
+          lastLogSampleTime = now;
+          logData.samples.push({
+            t_ms: Math.round(now - logData.startedAtPerf),
+            steps: stepCount,
+            framed: legsFramedProperly,
+            lostStreak: lostFrameStreak,
+            rawL: +zoneState.left.rawMotion.toFixed(1),
+            rawR: +zoneState.right.rawMotion.toFixed(1),
+            engL: +zoneState.left.energy.toFixed(1),
+            engR: +zoneState.right.energy.toFixed(1),
+            lastLeg: lastActiveLeg,
+            ai: lastAiSnapshot
+          });
+          recBadge.textContent = `⏺ LOG AKTIV (${logData.samples.length})`;
+        }
 
         drawCleanOverlay(activeZones);
       }
@@ -590,6 +679,13 @@
         stepCount++;
         stepDisplay.textContent = stepCount;
         playTick(pitch);
+
+        recordEvent('step', {
+          side,
+          engL: +zoneState.left.energy.toFixed(1),
+          engR: +zoneState.right.energy.toFixed(1),
+          threshold
+        });
       }
 
       if (st.flash > 0) {
@@ -643,6 +739,54 @@
       const secs = String(totalSec % 60).padStart(2, '0');
       timerDisplay.textContent = `⏱ ${mins}:${secs}`;
     }
+
+    function toggleLogging() {
+      if (!isLogging) {
+        isLogging = true;
+        logData = {
+          version: 'v1.6',
+          createdAt: new Date().toISOString(),
+          startedAtPerf: performance.now(),
+          settings: {
+            threshold,
+            topRatio,
+            gapRatio,
+            lightBoost
+          },
+          videoResolution: {
+            width: video.videoWidth || 640,
+            height: video.videoHeight || 480
+          },
+          events: [],
+          samples: []
+        };
+        logBtn.textContent = '⏹ Stop Log';
+        logBtn.classList.add('btn-rec');
+        recBadge.textContent = '⏺ LOG AKTIV (0)';
+        recBadge.classList.add('active');
+      } else {
+        isLogging = false;
+        logBtn.textContent = '⏺ Log';
+        logBtn.classList.remove('btn-rec');
+        recBadge.classList.remove('active');
+
+        if (logData) {
+          logData.endedAt = new Date().toISOString();
+          logData.finalSteps = stepCount;
+          const blob = new Blob([JSON.stringify(logData, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `tippel-analyse-v1.6-${Date.now()}.json`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }
+      }
+    }
+
+    logBtn.addEventListener('click', toggleLogging);
 
     threshSlider.addEventListener('input', (e) => {
       threshold = parseInt(e.target.value, 10);
