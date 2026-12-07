@@ -75,13 +75,15 @@
   <label>Ton bei Ausrichtung <input type="checkbox" id="sound" checked></label>
   <label>Pause, wenn das Handy gedreht wird <input type="checkbox" id="motion" checked></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
-  <label>Erkennung <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
+  <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
+  <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
   <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
-  <div id="replay" hidden><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
+  <div id="replay" hidden>
+    <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 13 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 14 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -144,6 +146,90 @@ function step(lm, t, w, h, sens) {
   return '';
 }
 
+// <motion>
+// Bewegungsraster: misst je Bildspalte die vertikale Bewegung (Lucas-Kanade) im Beinbereich,
+// lernt selbst, in welchen Spalten die abwechselnde Beinbewegung steckt, und zählt jede
+// Richtungsumkehr dieses Signals als Schritt.
+const MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;
+const MR0 = Math.floor(NCY * .4), MR1 = Math.floor(NCY * .95), MSCALE = 3.3;
+function makeMotion(onStep) {
+  const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
+  const api = { floor: 2.0, d: 0, reset, pause, feed };
+  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started;
+  function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
+  function reset() {
+    pause(); C.fill(0); lastEmit = 0;
+    u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
+  }
+  function zig(v, t) {
+    const thr = Math.max(api.floor, .3 * S);
+    if (!started) { started = true; ext = v; }
+    const emit = () => { lastEmit = t; onStep(t); };
+    if (dirn === 0) {
+      if (v > ext + thr) { dirn = 1; ext = v; } else if (v < ext - thr) { dirn = -1; ext = v; } else if (v > ext) ext = v;
+    } else if (dirn === 1) {
+      if (v > ext) ext = v;
+      else if (ext - v > thr) {
+        emit();
+        S = S === 0 ? (lastExt === null ? ext - v : ext - lastExt) : .7 * S + .3 * Math.abs(ext - (lastExt === null ? v : lastExt));
+        lastExt = ext; dirn = -1; ext = v;
+      }
+    } else {
+      if (v < ext) ext = v;
+      else if (v - ext > thr) {
+        emit();
+        if (lastExt !== null) S = .7 * S + .3 * Math.abs(lastExt - ext);
+        lastExt = ext; dirn = 1; ext = v;
+      }
+    }
+  }
+  function feed(B, t) {                       // B: Graustufen MW*MH
+    const A = prev; prev = Float32Array.from(B);
+    const dtMs = t - lastT; lastT = t;
+    if (!A || dtMs > 250) return;
+    const dt = Math.max(dtMs, 8) / 1000;
+    for (let cx = 0; cx < NCX; cx++) {
+      let n = 0, dd = 0;
+      for (let cy = MR0; cy < MR1; cy++) {
+        let syy = 0, sxx = 0, sxy = 0, syt = 0, sxt = 0, e = 0;
+        for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {
+          const y = cy * MC + dy, xx = cx * MC + dx, i = y * MW + xx, it = B[i] - A[i];
+          const iy = y > 0 && y < MH - 1 ? ((A[i + MW] + B[i + MW]) - (A[i - MW] + B[i - MW])) / 4 : 0;
+          const ix = xx > 0 && xx < MW - 1 ? ((A[i + 1] + B[i + 1]) - (A[i - 1] + B[i - 1])) / 4 : 0;
+          syy += iy * iy; sxx += ix * ix; sxy += ix * iy; syt += iy * it; sxt += ix * it; e += it * it;
+        }
+        const det = sxx * syy - sxy * sxy + 1e-3;
+        if (syy > 20 && sxx > 20 && det > 400) {
+          const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));
+          n += vy * e; dd += e;
+        }
+      }
+      num[cx] = n; den[cx] = dd;
+    }
+    let sum = 0, mean = 0;
+    for (let k = 0; k < NCX; k++) sum += den[k];
+    for (let k = 0; k < NCX; k++) { x[k] = num[k] / (sum + 1e-3); mean += x[k]; }
+    mean /= NCX; for (let k = 0; k < NCX; k++) x[k] -= mean;
+    const ac = Math.exp(-dt / 6);
+    for (let i = 0; i < NCX; i++) for (let j = 0; j < NCX; j++) C[i * NCX + j] = ac * C[i * NCX + j] + (1 - ac) * x[i] * x[j];
+    for (let r = 0; r < 2; r++) {             // gelernte Gewichtung: wichtigste Bewegungsrichtung der Spalten
+      const v = new Float64Array(NCX); let nv = 0, dot = 0;
+      for (let i = 0; i < NCX; i++) { let a = 0; for (let j = 0; j < NCX; j++) a += C[i * NCX + j] * u[j]; v[i] = a; nv += a * a; dot += a * u[i]; }
+      nv = Math.sqrt(nv);
+      if (nv > 1e-9) { const sg = dot < 0 ? -1 : 1; for (let i = 0; i < NCX; i++) u[i] = sg * v[i] / nv; }
+    }
+    let ux = 0; for (let k = 0; k < NCX; k++) ux += u[k] * x[k];
+    acc = acc * Math.exp(-dt) + ux;
+    api.d = acc * 100 / MH * MSCALE;
+    if (S > 0 && t - lastEmit > 1500) S *= Math.exp(-dt / 3);   // nach Pause wieder empfindlich
+    zig(api.d, t);
+  }
+  reset();
+  return api;
+}
+// </motion>
+let flash = -1e9;
+const motion = makeMotion(t => { count++; stamps.push(t); lastStep = t; flash = t; });
 // --- Einstellungen (werden auf dem Handy gespeichert) ---
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
@@ -153,13 +239,15 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'model', 'sound', 'motion']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'model', 'sound', 'motion', 'engine']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
 }
 apply();
+const ENGINE = $('engine').value;
 $('model').addEventListener('change', () => location.reload());
+$('engine').addEventListener('change', () => location.reload());
 $('menu').onclick = () => $('options').showModal();
 $('speed').onchange = () => { $('clip').playbackRate = $('clip').defaultPlaybackRate = +$('speed').value; };
 $('close').onclick = () => $('options').close();
@@ -193,7 +281,7 @@ function measureLum() {
     curLum = sum / 256;
   } catch {}
 }
-function record(lm, t, w, h, why) {
+function record(lm, t, w, h, why, dval) {
   if (!rec || t < rec.from) {
     if (rec) $('rec').textContent = 'Los in ' + Math.ceil((rec.from - t) / 1000) + ' s';
     return;
@@ -207,18 +295,19 @@ function record(lm, t, w, h, why) {
         URL.revokeObjectURL($('clip').src);
         $('clip').src = URL.createObjectURL(new Blob(chunks, { type: m.mimeType }));
         $('clip').playbackRate = $('clip').defaultPlaybackRate = +$('speed').value;
+        $('vsave').href = $('clip').src; $('vsave').download = 'video-' + Date.now() + '.webm'; $('vsave').hidden = false;
         $('replay').hidden = false;
       };
       m.start(); rec.media = m;
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum),
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100,
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 13, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 14, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -232,7 +321,7 @@ $('rec').onclick = () => {
   if (!running) { $('phase').textContent = 'Zuerst Start drücken'; return; }
   $('options').close();
   rec = { from: performance.now() + 5000, frames: [] };
-  $('save').hidden = true; $('replay').hidden = true;
+  $('save').hidden = true; $('replay').hidden = true; $('vsave').hidden = true;
 };
 
 // --- Ausrichtungshilfe: gibt den wichtigsten Hinweis zurück ('' = passt) ---
@@ -271,12 +360,41 @@ function phase(t) {
   document.body.classList.toggle('fast', fast);
 }
 
+const mCan2 = document.createElement('canvas'), mCan = document.createElement('canvas');
+mCan2.width = MW * 4; mCan2.height = MH * 4; mCan.width = MW; mCan.height = MH;
+const mCtx2 = mCan2.getContext('2d', { willReadFrequently: true }), mCtx = mCan.getContext('2d', { willReadFrequently: true });
+mCtx2.imageSmoothingQuality = mCtx.imageSmoothingQuality = 'high';
+const mG = new Float32Array(MW * MH);
+function motionStep(t) {
+  const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
+  let why = '';
+  if (t < blockedUntil) { motion.pause(); why = REASONS[1]; }
+  else {
+    motion.floor = 3.5 - $('sens').value * .25;
+    mCtx2.drawImage(video, 0, 0, MW * 4, MH * 4); mCtx.drawImage(mCan2, 0, 0, MW, MH);   // in zwei Stufen verkleinern
+    const px = mCtx.getImageData(0, 0, MW, MH).data;
+    for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
+    motion.feed(mG, t);
+  }
+  // Zählzone zeigen; sie blitzt grün bei jedem Schritt
+  ctx.strokeStyle = t - flash < 160 ? '#16a34a' : '#ffffffcc'; ctx.lineWidth = Math.max(4, w / 100);
+  ctx.setLineDash([w / 25, w / 40]); ctx.strokeRect(w * .03, h * MR0 / NCY, w * .94, h * (MR1 - MR0) / NCY); ctx.setLineDash([]);
+  $('stage').className = count && t - lastStep < 1500 ? 'good' : '';
+  timer(t); phase(t);
+  if (why) $('phase').textContent = why;
+  else if (!count) $('phase').textContent = 'Beine in die Zone, Handy ruhig, dann losgehen';
+  else if (t - lastStep >= 1500) $('phase').textContent = 'Pause: keine Bewegung';
+  record(null, t, w, h, why, motion.d);
+  if (rec) $('phase').textContent = $('rec').textContent;
+}
+
 function loop() {
   if (!running) return;
   const t = performance.now();
   if (video.currentTime !== videoT) {
     videoT = video.currentTime; frames++;
-    if (rec && frames % 6 === 0) measureLum();
+    if (rec && frames % 4 === 0) measureLum();
+    if (ENGINE === 'motion') motionStep(t); else {
     const lm = landmarker.detectForVideo(video, t).landmarks[0];
     const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
     // Knie: grün = links im Bild, pink = rechts im Bild
@@ -296,6 +414,7 @@ function loop() {
     else if (!count) $('phase').textContent = '✓ Perfekt ausgerichtet, los!';
     record(lm, t, w, h, why);
     if (rec) $('phase').textContent = $('rec').textContent;
+    }
   }
   stamps = stamps.filter(s => t - s < 5000);
   $('count').textContent = count;
@@ -313,7 +432,7 @@ $('start').onclick = async () => {
     await video.play();
     try { await navigator.wakeLock?.request('screen'); } catch {}
     running = true; tick = null; aligned = false; goodSince = badSince = null; lo = okSince = null; fast = false;
-    block();
+    block(); motion.reset();
     $('start').textContent = 'Stopp'; loop();
   } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
 };
@@ -331,11 +450,10 @@ addEventListener('devicemotion', e => {
 $('reset').onclick = () => { count = 0; stamps = []; elapsed = 0; fast = false; document.body.classList.remove('fast');
   $('count').textContent = 0; $('info').textContent = 0; $('time').textContent = '00:00'; };
 
-try {
+if (ENGINE !== 'pose') { $('start').disabled = false; $('start').textContent = 'Start'; } else try {
   const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
-  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL($('model').value), delegate }, runningMode: 'VIDEO', numPoses: 1,
-    minPoseDetectionConfidence: .3, minPosePresenceConfidence: .3, minTrackingConfidence: .3 });
+  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL($('model').value), delegate }, runningMode: 'VIDEO', numPoses: 1 });
   landmarker = await make('GPU').catch(() => make('CPU'));
   $('start').disabled = false; $('start').textContent = 'Start';
 } catch (e) { $('start').textContent = 'Laden fehlgeschlagen'; $('phase').textContent = e.message; }
