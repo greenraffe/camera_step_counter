@@ -83,7 +83,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 14 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 15 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -155,16 +155,28 @@ const MR0 = Math.floor(NCY * .4), MR1 = Math.floor(NCY * .95), MSCALE = 3.3;
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
   const api = { floor: 2.0, d: 0, reset, pause, feed };
-  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started;
+  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;
   function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
-    pause(); C.fill(0); lastEmit = 0;
+    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0;
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
   }
   function zig(v, t) {
     const thr = Math.max(api.floor, .3 * S);
     if (!started) { started = true; ext = v; }
-    const emit = () => { lastEmit = t; onStep(t); };
+    const emit = () => {
+      lastEmit = t;
+      if (t - lastRaw > 2500) { warm = true; pend = []; }      // nach Pause: erst Rhythmus abwarten
+      lastRaw = t;
+      if (!warm) { onStep(t); return; }
+      if (pend.length && t - pend[pend.length - 1] > 1800) pend = [];
+      pend.push(t);
+      if (pend.length >= 4) {                                  // 4 gleichmäßige Schritte = echtes Tippeln
+        const iv = pend.slice(1).map((v, i) => v - pend[i]);
+        if (Math.max(...iv) < 2.5 * Math.min(...iv)) { warm = false; pend.forEach(onStep); pend = []; }
+        else pend.shift();
+      }
+    };
     if (dirn === 0) {
       if (v > ext + thr) { dirn = 1; ext = v; } else if (v < ext - thr) { dirn = -1; ext = v; } else if (v > ext) ext = v;
     } else if (dirn === 1) {
@@ -210,6 +222,12 @@ function makeMotion(onStep) {
     for (let k = 0; k < NCX; k++) sum += den[k];
     for (let k = 0; k < NCX; k++) { x[k] = num[k] / (sum + 1e-3); mean += x[k]; }
     mean /= NCX; for (let k = 0; k < NCX; k++) x[k] -= mean;
+    let rr = 0; for (let k = 0; k < NCX; k++) rr += x[k] * x[k];
+    // Kamera wackelt/wird gehalten: alles bewegt sich gleichsinnig, beim Tippeln gegensinnig
+    shakeEma += (Math.abs(mean) / (Math.sqrt(rr / NCX) + 1e-6) - shakeEma) * Math.min(1, dt / .25);
+    if (shakeEma > 1) hold = t + 600;
+    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }
+    api.shake = false;
     const ac = Math.exp(-dt / 6);
     for (let i = 0; i < NCX; i++) for (let j = 0; j < NCX; j++) C[i * NCX + j] = ac * C[i * NCX + j] + (1 - ac) * x[i] * x[j];
     for (let r = 0; r < 2; r++) {             // gelernte Gewichtung: wichtigste Bewegungsrichtung der Spalten
@@ -307,7 +325,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 14, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 15, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -370,7 +388,7 @@ function motionStep(t) {
   let why = '';
   if (t < blockedUntil) { motion.pause(); why = REASONS[1]; }
   else {
-    motion.floor = 3.5 - $('sens').value * .25;
+    motion.floor = 4.25 - $('sens').value * .25;
     mCtx2.drawImage(video, 0, 0, MW * 4, MH * 4); mCtx.drawImage(mCan2, 0, 0, MW, MH);   // in zwei Stufen verkleinern
     const px = mCtx.getImageData(0, 0, MW, MH).data;
     for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
@@ -382,6 +400,7 @@ function motionStep(t) {
   $('stage').className = count && t - lastStep < 1500 ? 'good' : '';
   timer(t); phase(t);
   if (why) $('phase').textContent = why;
+  else if (motion.shake) $('phase').textContent = 'Handy bewegt sich – ruhig hinstellen';
   else if (!count) $('phase').textContent = 'Beine in die Zone, Handy ruhig, dann losgehen';
   else if (t - lastStep >= 1500) $('phase').textContent = 'Pause: keine Bewegung';
   record(null, t, w, h, why, motion.d);
