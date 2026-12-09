@@ -27,16 +27,11 @@
   .stats span{color:var(--muted);font-size:.9rem}
   /* Ansicht: große Zahl, Kamera nur als kleine Kontrolle */
   .view-number #numbers{flex:1}
-  .view-number #count{font-size:min(46vw,30dvh,260px)}
   .view-number #stage{height:22dvh;width:calc(22dvh * .75);align-self:center;flex:none}
   /* Ansicht: Kamera und Zahl */
   .view-split #stage{flex:1}
-  .view-split #count{font-size:min(30vw,18dvh,160px)}
   /* Ansicht: großes Kamerabild mit Zähler darüber */
   .view-camera #stage{flex:1}
-  .view-camera #numbers{position:absolute;left:10px;right:10px;bottom:10px;color:#fff;text-shadow:0 2px 8px #000;background:#0006;border-radius:16px;padding:8px}
-  .view-camera #count{font-size:min(24vw,14dvh,130px)}
-  .view-camera .stats span{color:#ddd}
   footer{display:flex;gap:12px}
   #start{flex:2;background:var(--accent);color:#fff;font-size:1.4rem;padding:18px}
   #reset{flex:1}
@@ -52,7 +47,8 @@
   #stage.bad{border-color:#f59e0b}
   /* vor dem ersten Schritt: größeres Bild zum Ausrichten */
   .view-number.setup #stage{height:40dvh;width:calc(40dvh * .75)}
-  .view-number.setup #count{font-size:min(30vw,14dvh,140px)}
+  #numbers{width:100%}
+  #count{white-space:nowrap}
 </style>
 </head>
 <body class="view-number setup">
@@ -60,11 +56,11 @@
   <header><strong>Tippel-Zähler</strong><button id="menu" aria-label="Optionen">⚙</button></header>
   <div id="phase">Bereit</div>
   <main>
-    <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
     <div id="numbers">
       <div id="count">0</div>
       <div class="stats"><div><b id="time">00:00</b><span>Zeit</span></div><div><b id="info">0</b><span>Schritte/min</span></div></div>
     </div>
+    <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
   </main>
   <footer><button id="start" disabled>Lade …</button><button id="reset">Zurück&shy;setzen</button></footer>
 </div>
@@ -75,6 +71,7 @@
   <label>Ton bei Ausrichtung <input type="checkbox" id="sound" checked></label>
   <label>Pause, wenn das Handy gedreht wird <input type="checkbox" id="motion" checked></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
+  <label>Zone tiefer/höher <input type="range" id="zone" min="35" max="50" value="45"></label>
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
@@ -83,7 +80,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 15 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 16 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -151,14 +148,16 @@ function step(lm, t, w, h, sens) {
 // lernt selbst, in welchen Spalten die abwechselnde Beinbewegung steckt, und zählt jede
 // Richtungsumkehr dieses Signals als Schritt.
 const MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;
-const MR0 = Math.floor(NCY * .4), MR1 = Math.floor(NCY * .95), MSCALE = 3.3;
+const MR1 = Math.floor(NCY * .95), MSCALE = 3.3, MX0 = 3, MX1 = NCX - 3;   // seitlich nur Spalten MX0..MX1-1 (Hände am Körper bleiben draußen)
+let MR0 = Math.round(NCY * .45), LOWMIN = 0.08;
+const LOWR = Math.round(NCY * .7);   // Fußbereich: dort bewegen sich nur Beine, keine Hände
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
-  const api = { floor: 2.0, d: 0, reset, pause, feed };
-  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;
+  const api = { floor: 2.0, setRow: r => { MR0 = r; }, d: 0, reset, pause, feed };
+  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0, lowEma = 0;
   function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
-    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0;
+    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0; lowEma = 0;
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
   }
   function zig(v, t) {
@@ -200,7 +199,8 @@ function makeMotion(onStep) {
     const dtMs = t - lastT; lastT = t;
     if (!A || dtMs > 250) return;
     const dt = Math.max(dtMs, 8) / 1000;
-    for (let cx = 0; cx < NCX; cx++) {
+    num.fill(0); den.fill(0); let eAll = 0, eLow = 0;
+    for (let cx = MX0; cx < MX1; cx++) {
       let n = 0, dd = 0;
       for (let cy = MR0; cy < MR1; cy++) {
         let syy = 0, sxx = 0, sxy = 0, syt = 0, sxt = 0, e = 0;
@@ -213,20 +213,24 @@ function makeMotion(onStep) {
         const det = sxx * syy - sxy * sxy + 1e-3;
         if (syy > 20 && sxx > 20 && det > 400) {
           const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));
-          n += vy * e; dd += e;
+          n += vy * e; dd += e; eAll += e; if (cy >= LOWR) eLow += e;
         }
       }
       num[cx] = n; den[cx] = dd;
     }
     let sum = 0, mean = 0;
     for (let k = 0; k < NCX; k++) sum += den[k];
-    for (let k = 0; k < NCX; k++) { x[k] = num[k] / (sum + 1e-3); mean += x[k]; }
-    mean /= NCX; for (let k = 0; k < NCX; k++) x[k] -= mean;
+    for (let k = MX0; k < MX1; k++) { x[k] = num[k] / (sum + 1e-3); mean += x[k]; }
+    mean /= (MX1 - MX0); for (let k = MX0; k < MX1; k++) x[k] -= mean;
     let rr = 0; for (let k = 0; k < NCX; k++) rr += x[k] * x[k];
     // Kamera wackelt/wird gehalten: alles bewegt sich gleichsinnig, beim Tippeln gegensinnig
-    shakeEma += (Math.abs(mean) / (Math.sqrt(rr / NCX) + 1e-6) - shakeEma) * Math.min(1, dt / .25);
+    shakeEma += (Math.abs(mean) / (Math.sqrt(rr / (MX1 - MX0)) + 1e-6) - shakeEma) * Math.min(1, dt / .25);
+    lowEma += (eLow / (eAll + 1e-3) - lowEma) * Math.min(1, dt / .8);
+    api.low = lowEma;
     if (shakeEma > 1) hold = t + 600;
-    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }
+    api.upper = warm && lowEma < LOWMIN && eAll > 0;   // vor dem ersten Rhythmus: Bewegung nur oben (Hände) ist kein Schritt
+    if (api.upper) hold = Math.max(hold, t + 300);
+    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = !api.upper; return; }
     api.shake = false;
     const ac = Math.exp(-dt / 6);
     for (let i = 0; i < NCX; i++) for (let j = 0; j < NCX; j++) C[i * NCX + j] = ac * C[i * NCX + j] + (1 - ac) * x[i] * x[j];
@@ -257,7 +261,7 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'model', 'sound', 'motion', 'engine']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'zone', 'model', 'sound', 'motion', 'engine']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
@@ -272,6 +276,15 @@ $('close').onclick = () => $('options').close();
 
 // Timer läuft ab dem ersten Schritt und nur solange man sich bewegt
 let elapsed = 0, tick = null;
+let lastRate = 0, fitW = 0, fitN = 0;
+function fitCount() {
+  const el = $('count'), W = $('numbers').clientWidth, n = Math.max(5, String(count).length);
+  if (!W || (W === fitW && n === fitN)) return;
+  fitW = W; fitN = n;
+  const m = document.createElement('canvas').getContext('2d'); m.font = '800 100px system-ui, sans-serif';
+  el.style.fontSize = Math.floor(100 * W / m.measureText('0'.repeat(n)).width * .98) + 'px';
+}
+addEventListener('resize', () => { fitW = 0; });
 function timer(t) {
   if (count > 0 && tick !== null && t - lastStep < 1500) elapsed += t - tick;
   tick = t;
@@ -325,7 +338,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 15, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 16, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -388,7 +401,7 @@ function motionStep(t) {
   let why = '';
   if (t < blockedUntil) { motion.pause(); why = REASONS[1]; }
   else {
-    motion.floor = 4.25 - $('sens').value * .25;
+    motion.floor = 4.25 - $('sens').value * .25; motion.setRow(Math.round(NCY * $('zone').value / 100));
     mCtx2.drawImage(video, 0, 0, MW * 4, MH * 4); mCtx.drawImage(mCan2, 0, 0, MW, MH);   // in zwei Stufen verkleinern
     const px = mCtx.getImageData(0, 0, MW, MH).data;
     for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
@@ -396,11 +409,12 @@ function motionStep(t) {
   }
   // Zählzone zeigen; sie blitzt grün bei jedem Schritt
   ctx.strokeStyle = t - flash < 160 ? '#16a34a' : '#ffffffcc'; ctx.lineWidth = Math.max(4, w / 100);
-  ctx.setLineDash([w / 25, w / 40]); ctx.strokeRect(w * .03, h * MR0 / NCY, w * .94, h * (MR1 - MR0) / NCY); ctx.setLineDash([]);
+  ctx.setLineDash([w / 25, w / 40]); ctx.strokeRect(w * MX0 / NCX, h * MR0 / NCY, w * (MX1 - MX0) / NCX, h * (MR1 - MR0) / NCY); ctx.setLineDash([]);
   $('stage').className = count && t - lastStep < 1500 ? 'good' : '';
   timer(t); phase(t);
   if (why) $('phase').textContent = why;
   else if (motion.shake) $('phase').textContent = 'Handy bewegt sich – ruhig hinstellen';
+  else if (motion.upper) $('phase').textContent = 'Beine ins Bild – Hände zählen nicht';
   else if (!count) $('phase').textContent = 'Beine in die Zone, Handy ruhig, dann losgehen';
   else if (t - lastStep >= 1500) $('phase').textContent = 'Pause: keine Bewegung';
   record(null, t, w, h, why, motion.d);
@@ -437,8 +451,10 @@ function loop() {
   }
   stamps = stamps.filter(s => t - s < 5000);
   $('count').textContent = count;
+  fitCount();
   document.body.classList.toggle('setup', !count);
-  $('info').textContent = stamps.length * 12;
+  if (stamps.length >= 4) lastRate = Math.round((stamps.length - 1) / ((stamps[stamps.length - 1] - stamps[0]) / 60000));
+  $('info').textContent = lastRate;
   if (t - fpsT > 1000) { $('fps').textContent = frames; frames = 0; fpsT = t; }
   requestAnimationFrame(loop);
 }
@@ -466,7 +482,7 @@ addEventListener('devicemotion', e => {
   if (rotHits >= 3) blockedUntil = Math.max(blockedUntil, performance.now() + 1500);
 });
 
-$('reset').onclick = () => { count = 0; stamps = []; elapsed = 0; fast = false; document.body.classList.remove('fast');
+$('reset').onclick = () => { count = 0; stamps = []; lastRate = 0; elapsed = 0; fast = false; document.body.classList.remove('fast');
   $('count').textContent = 0; $('info').textContent = 0; $('time').textContent = '00:00'; };
 
 if (ENGINE !== 'pose') { $('start').disabled = false; $('start').textContent = 'Start'; } else try {
