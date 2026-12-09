@@ -16,7 +16,7 @@
   header{display:flex;justify-content:space-between;align-items:center}
   button{font:600 1.1rem system-ui,sans-serif;border:0;border-radius:16px;padding:14px;background:var(--card);color:var(--fg);box-shadow:0 1px 4px #0002}
   #menu{font-size:1.5rem;padding:6px 14px}
-  #phase{font-size:1.3rem;font-weight:600;min-height:1.6em}
+  #phase{font-size:1.1rem;font-weight:600;line-height:1.25;height:2.5em;display:flex;align-items:center;justify-content:center;overflow:hidden}
   main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;position:relative}
   #stage{position:relative;min-height:0;border-radius:20px;overflow:hidden;background:#000}
   #stage video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
@@ -80,7 +80,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 16 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 17 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -154,10 +154,10 @@ const LOWR = Math.round(NCY * .7);   // Fußbereich: dort bewegen sich nur Beine
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
   const api = { floor: 2.0, setRow: r => { MR0 = r; }, d: 0, reset, pause, feed };
-  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0, lowEma = 0;
+  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0, lowEma = 0, need = 4, shakeSince = 0;
   function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
-    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0; lowEma = 0;
+    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0; lowEma = 0; shakeSince = 0; need = 4;
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
   }
   function zig(v, t) {
@@ -170,7 +170,7 @@ function makeMotion(onStep) {
       if (!warm) { onStep(t); return; }
       if (pend.length && t - pend[pend.length - 1] > 1800) pend = [];
       pend.push(t);
-      if (pend.length >= 4) {                                  // 4 gleichmäßige Schritte = echtes Tippeln
+      if (pend.length >= need) {                               // mehrere gleichmäßige Schritte = echtes Tippeln
         const iv = pend.slice(1).map((v, i) => v - pend[i]);
         if (Math.max(...iv) < 2.5 * Math.min(...iv)) { warm = false; pend.forEach(onStep); pend = []; }
         else pend.shift();
@@ -227,10 +227,11 @@ function makeMotion(onStep) {
     shakeEma += (Math.abs(mean) / (Math.sqrt(rr / (MX1 - MX0)) + 1e-6) - shakeEma) * Math.min(1, dt / .25);
     lowEma += (eLow / (eAll + 1e-3) - lowEma) * Math.min(1, dt / .8);
     api.low = lowEma;
-    if (shakeEma > 1) hold = t + 600;
-    api.upper = warm && lowEma < LOWMIN && eAll > 0;   // vor dem ersten Rhythmus: Bewegung nur oben (Hände) ist kein Schritt
-    if (api.upper) hold = Math.max(hold, t + 300);
-    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = !api.upper; return; }
+    api.sv = shakeEma;
+    if (shakeEma > 1) { if (!shakeSince) shakeSince = t; } else shakeSince = 0;
+    if (shakeEma > 1 && t - shakeSince < 3000) hold = t + 600;   // länger als 3 s: normale Lage, nicht sperren
+    api.low = lowEma; need = lowEma < LOWMIN ? 10 : 4;   // Bewegung nur oben (Hände?): längerer Rhythmus nötig, aber nie gesperrt
+    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }
     api.shake = false;
     const ac = Math.exp(-dt / 6);
     for (let i = 0; i < NCX; i++) for (let j = 0; j < NCX; j++) C[i * NCX + j] = ac * C[i * NCX + j] + (1 - ac) * x[i] * x[j];
@@ -256,6 +257,7 @@ const motion = makeMotion(t => { count++; stamps.push(t); lastStep = t; flash = 
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
 function apply() {
+  setTimeout(() => { fitW = 0; fitCount(); }, 0);
   document.body.classList.remove('view-number', 'view-split', 'view-camera');
   document.body.classList.add('view-' + $('view').value);
   document.documentElement.classList.toggle('dark', $('dark').checked);
@@ -333,12 +335,12 @@ function record(lm, t, w, h, why, dval) {
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100,
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, q: Math.round((motion.low || 0) * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100,
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 16, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 17, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -414,7 +416,6 @@ function motionStep(t) {
   timer(t); phase(t);
   if (why) $('phase').textContent = why;
   else if (motion.shake) $('phase').textContent = 'Handy bewegt sich – ruhig hinstellen';
-  else if (motion.upper) $('phase').textContent = 'Beine ins Bild – Hände zählen nicht';
   else if (!count) $('phase').textContent = 'Beine in die Zone, Handy ruhig, dann losgehen';
   else if (t - lastStep >= 1500) $('phase').textContent = 'Pause: keine Bewegung';
   record(null, t, w, h, why, motion.d);
