@@ -80,7 +80,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 17 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 18 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -149,15 +149,15 @@ function step(lm, t, w, h, sens) {
 // Richtungsumkehr dieses Signals als Schritt.
 const MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;
 const MR1 = Math.floor(NCY * .95), MSCALE = 3.3, MX0 = 3, MX1 = NCX - 3;   // seitlich nur Spalten MX0..MX1-1 (Hände am Körper bleiben draußen)
-let MR0 = Math.round(NCY * .45), LOWMIN = 0.08;
-const LOWR = Math.round(NCY * .7);   // Fußbereich: dort bewegen sich nur Beine, keine Hände
+let MR0 = Math.round(NCY * .45);
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
-  const api = { floor: 2.0, setRow: r => { MR0 = r; }, d: 0, reset, pause, feed };
-  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0, lowEma = 0, need = 4, shakeSince = 0;
+  const VY = new Float32Array(NCY * NCX), EE = new Float32Array(NCY * NCX), SG = new Int8Array(NCY * NCX), lab = new Uint8Array(NCY * NCX), Q = new Int16Array(NCY * NCX), VMIN = .05, SHAKEGATE = false;
+  const api = { floor: 2.0, minRun: 6, maxWide: 10, setRow: r => { MR0 = r; }, d: 0, reset, pause, feed };
+  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0, need = 3, shakeSince = 0;
   function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
-    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0; lowEma = 0; shakeSince = 0; need = 4;
+    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0; shakeSince = 0;
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
   }
   function zig(v, t) {
@@ -199,9 +199,8 @@ function makeMotion(onStep) {
     const dtMs = t - lastT; lastT = t;
     if (!A || dtMs > 250) return;
     const dt = Math.max(dtMs, 8) / 1000;
-    num.fill(0); den.fill(0); let eAll = 0, eLow = 0;
+    num.fill(0); den.fill(0); lab.fill(0);
     for (let cx = MX0; cx < MX1; cx++) {
-      let n = 0, dd = 0;
       for (let cy = MR0; cy < MR1; cy++) {
         let syy = 0, sxx = 0, sxy = 0, syt = 0, sxt = 0, e = 0;
         for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {
@@ -210,13 +209,31 @@ function makeMotion(onStep) {
           const ix = xx > 0 && xx < MW - 1 ? ((A[i + 1] + B[i + 1]) - (A[i - 1] + B[i - 1])) / 4 : 0;
           syy += iy * iy; sxx += ix * ix; sxy += ix * iy; syt += iy * it; sxt += ix * it; e += it * it;
         }
-        const det = sxx * syy - sxy * sxy + 1e-3;
+        const det = sxx * syy - sxy * sxy + 1e-3, g = cy * NCX + cx;
+        VY[g] = 0; EE[g] = e;
         if (syy > 20 && sxx > 20 && det > 400) {
           const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));
-          n += vy * e; dd += e; eAll += e; if (cy >= LOWR) eLow += e;
+          if (Math.abs(vy) > VMIN) { VY[g] = vy; SG[g] = vy > 0 ? 1 : -1; } else SG[g] = 0;
+        } else SG[g] = 0;
+      }
+    }
+    // Ein Schritt bewegt eine zusammenhängende Kette von Zellen über mehrere Zeilen in dieselbe Richtung.
+    // Kleine Flecken (Hand, Rauschen) erfüllen das nicht und werden verworfen.
+    for (let g0 = 0; g0 < NCY * NCX; g0++) {
+      if (!SG[g0] || lab[g0]) continue;
+      let qn = 0, head = 0, rmin = 1e9, rmax = -1, cmin = 1e9, cmax = -1; Q[qn++] = g0; lab[g0] = 1;
+      while (head < qn) {
+        const g = Q[head++], r = (g / NCX) | 0, c = g - r * NCX;
+        if (r < rmin) rmin = r; if (r > rmax) rmax = r; if (c < cmin) cmin = c; if (c > cmax) cmax = c;
+        for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {   // kleine Lücken in der Kette erlaubt
+          const r2 = r + dr, c2 = c + dc;
+          if (r2 < MR0 || r2 >= MR1 || c2 < MX0 || c2 >= MX1) continue;
+          const h = r2 * NCX + c2;
+          if (!lab[h] && SG[h] === SG[g0]) { lab[h] = 1; Q[qn++] = h; }
         }
       }
-      num[cx] = n; den[cx] = dd;
+      if (rmax - rmin + 1 >= api.minRun && cmax - cmin + 1 <= api.maxWide) for      // zu breit = ganzes Bild bewegt sich (Kamera), kein Bein
+       (let k = 0; k < qn; k++) { const g = Q[k], c = g % NCX; num[c] += VY[g] * EE[g]; den[c] += EE[g]; }
     }
     let sum = 0, mean = 0;
     for (let k = 0; k < NCX; k++) sum += den[k];
@@ -225,12 +242,9 @@ function makeMotion(onStep) {
     let rr = 0; for (let k = 0; k < NCX; k++) rr += x[k] * x[k];
     // Kamera wackelt/wird gehalten: alles bewegt sich gleichsinnig, beim Tippeln gegensinnig
     shakeEma += (Math.abs(mean) / (Math.sqrt(rr / (MX1 - MX0)) + 1e-6) - shakeEma) * Math.min(1, dt / .25);
-    lowEma += (eLow / (eAll + 1e-3) - lowEma) * Math.min(1, dt / .8);
-    api.low = lowEma;
     api.sv = shakeEma;
     if (shakeEma > 1) { if (!shakeSince) shakeSince = t; } else shakeSince = 0;
-    if (shakeEma > 1 && t - shakeSince < 3000) hold = t + 600;   // länger als 3 s: normale Lage, nicht sperren
-    api.low = lowEma; need = lowEma < LOWMIN ? 10 : 4;   // Bewegung nur oben (Hände?): längerer Rhythmus nötig, aber nie gesperrt
+    if (SHAKEGATE && shakeEma > 1 && t - shakeSince < 3000) hold = t + 600;
     if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }
     api.shake = false;
     const ac = Math.exp(-dt / 6);
@@ -335,12 +349,12 @@ function record(lm, t, w, h, why, dval) {
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, q: Math.round((motion.low || 0) * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100,
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100,
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 17, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
+    const data = { version: 18, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
