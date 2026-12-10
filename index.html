@@ -18,7 +18,7 @@
   #menu{font-size:1.5rem;padding:6px 14px}
   #phase{font-size:1.1rem;font-weight:600;line-height:1.25;height:2.5em;display:flex;align-items:center;justify-content:center;overflow:hidden}
   main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;position:relative}
-  #stage{position:relative;min-height:0;border-radius:20px;overflow:hidden;background:#000}
+  #stage{position:relative;min-height:0;border-radius:20px;overflow:hidden;background:#000;aspect-ratio:var(--ar,.75)}
   #stage video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
   #numbers{display:flex;flex-direction:column;justify-content:center;align-items:center}
   #count{font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
@@ -27,11 +27,20 @@
   .stats span{color:var(--muted);font-size:.9rem}
   /* Ansicht: große Zahl, Kamera nur als kleine Kontrolle */
   .view-number #numbers{flex:1}
-  .view-number #stage{height:22dvh;width:calc(22dvh * .75);align-self:center;flex:none}
+  .view-number #stage{height:22dvh;align-self:center;flex:none}
   /* Ansicht: Kamera und Zahl */
-  .view-split #stage{flex:1}
+  .view-split #stage{flex:1;aspect-ratio:auto;background:transparent}
   /* Ansicht: großes Kamerabild mit Zähler darüber */
-  .view-camera #stage{flex:1}
+  .view-camera{background:#000;color:#fff}
+  .view-camera #stage{position:fixed;inset:0;z-index:0;border-radius:0;aspect-ratio:auto;border-width:10px}
+  .view-camera #stage video,.view-camera #stage canvas{object-fit:cover}
+  .view-camera header,.view-camera #phase,.view-camera #numbers,.view-camera footer{position:relative;z-index:2}
+  .view-camera #app{position:relative;z-index:1;color:#fff;text-shadow:0 1px 8px #000,0 0 3px #000}
+  .view-camera main{justify-content:flex-start}
+  .view-camera #numbers{flex:none;background:#0005;border-radius:16px;padding:6px 0}
+  .view-camera .stats span{color:#ddd}
+  .view-camera button{text-shadow:none;background:#fffd;color:#14171c}
+  .view-camera #start{background:var(--accent);color:#fff}
   footer{display:flex;gap:12px}
   #start{flex:2;background:var(--accent);color:#fff;font-size:1.4rem;padding:18px}
   #reset{flex:1}
@@ -46,7 +55,7 @@
   #stage.good{border-color:#16a34a}
   #stage.bad{border-color:#f59e0b}
   /* vor dem ersten Schritt: größeres Bild zum Ausrichten */
-  .view-number.setup #stage{height:40dvh;width:calc(40dvh * .75)}
+  .view-number.setup #stage{height:40dvh}
   #numbers{width:100%}
   #count{white-space:nowrap}
 </style>
@@ -82,7 +91,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 21 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 22 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -154,9 +163,9 @@ const MR1 = Math.floor(NCY * .95), MSCALE = 3.3;
 let MR0 = Math.round(NCY * .4), MX0 = 0, MX1 = NCX;   // Zone: Höhe und Breite einstellbar
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
-  const api = { floor: 2.0, setRow: r => { MR0 = r; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
+  const api = { pending: 0, floor: 2.0, setRow: r => { MR0 = r; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
   let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;
-  function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
+  function pause() { api.pending = 0; pend = []; prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
     pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0;
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
@@ -176,6 +185,7 @@ function makeMotion(onStep) {
         if (Math.max(...iv) < 2.5 * Math.min(...iv)) { warm = false; pend.forEach(onStep); pend = []; }
         else pend.shift();
       }
+      api.pending = warm ? pend.length : 0;
     };
     if (dirn === 0) {
       if (v > ext + thr) { dirn = 1; ext = v; } else if (v < ext - thr) { dirn = -1; ext = v; } else if (v > ext) ext = v;
@@ -343,7 +353,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 21, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: +$('zone').value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 22, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: +$('zone').value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -458,7 +468,7 @@ function loop() {
     }
   }
   stamps = stamps.filter(s => t - s < 5000);
-  $('count').textContent = count;
+  $('count').textContent = count + (ENGINE === 'motion' ? motion.pending : 0);
   fitCount();
   document.body.classList.toggle('setup', !count);
   if (stamps.length >= 4) lastRate = Math.round((stamps.length - 1) / ((stamps[stamps.length - 1] - stamps[0]) / 60000));
@@ -473,6 +483,7 @@ $('start').onclick = async () => {
     audio ||= new AudioContext(); await audio.resume();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
     await video.play();
+    document.documentElement.style.setProperty('--ar', video.videoWidth / video.videoHeight);
     try { await navigator.wakeLock?.request('screen'); } catch {}
     running = true; tick = null; aligned = false; goodSince = badSince = null; lo = okSince = null; fast = false;
     block(); motion.reset(); goAt = performance.now() + $('delay').value * 1000; goneAt = 0;
