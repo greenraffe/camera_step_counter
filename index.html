@@ -72,7 +72,8 @@
   <label>Pause, wenn das Handy gedreht wird <input type="checkbox" id="motion" checked></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
   <label>Startverzögerung <select id="delay"><option value="0">keine</option><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option></select></label>
-  <label>Zone tiefer/höher <input type="range" id="zone" min="35" max="50" value="45"></label>
+  <label>Zone tiefer/höher <input type="range" id="zone" min="35" max="65" value="40"></label>
+  <label>Zone Breite <input type="range" id="zonew" min="30" max="100" value="100"></label>
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
@@ -81,7 +82,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 19 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 21 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -149,16 +150,15 @@ function step(lm, t, w, h, sens) {
 // lernt selbst, in welchen Spalten die abwechselnde Beinbewegung steckt, und zählt jede
 // Richtungsumkehr dieses Signals als Schritt.
 const MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;
-const MR1 = Math.floor(NCY * .95), MSCALE = 3.3, MX0 = 3, MX1 = NCX - 3;   // seitlich nur Spalten MX0..MX1-1 (Hände am Körper bleiben draußen)
-let MR0 = Math.round(NCY * .45);
+const MR1 = Math.floor(NCY * .95), MSCALE = 3.3;
+let MR0 = Math.round(NCY * .4), MX0 = 0, MX1 = NCX;   // Zone: Höhe und Breite einstellbar
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
-  const VY = new Float32Array(NCY * NCX), EE = new Float32Array(NCY * NCX), SG = new Int8Array(NCY * NCX), lab = new Uint8Array(NCY * NCX), Q = new Int16Array(NCY * NCX), VMIN = .05, SHAKEGATE = false;
-  const api = { floor: 2.0, minRun: 6, maxWide: 10, setRow: r => { MR0 = r; }, d: 0, reset, pause, feed };
-  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = false, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0, need = 3, shakeSince = 0;
+  const api = { floor: 2.0, setRow: r => { MR0 = r; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
+  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;
   function pause() { prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
-    pause(); C.fill(0); lastEmit = 0; warm = false; pend = []; shakeEma = 0; hold = 0; shakeSince = 0;
+    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0;
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
   }
   function zig(v, t) {
@@ -166,11 +166,12 @@ function makeMotion(onStep) {
     if (!started) { started = true; ext = v; }
     const emit = () => {
       lastEmit = t;
+      if (t - lastRaw > 2500) { warm = true; pend = []; }      // nach Pause: erst Rhythmus abwarten
       lastRaw = t;
       if (!warm) { onStep(t); return; }
       if (pend.length && t - pend[pend.length - 1] > 1800) pend = [];
       pend.push(t);
-      if (pend.length >= need) {                               // mehrere gleichmäßige Schritte = echtes Tippeln
+      if (pend.length >= 4) {                                  // 4 gleichmäßige Schritte = echtes Tippeln
         const iv = pend.slice(1).map((v, i) => v - pend[i]);
         if (Math.max(...iv) < 2.5 * Math.min(...iv)) { warm = false; pend.forEach(onStep); pend = []; }
         else pend.shift();
@@ -199,8 +200,9 @@ function makeMotion(onStep) {
     const dtMs = t - lastT; lastT = t;
     if (!A || dtMs > 250) return;
     const dt = Math.max(dtMs, 8) / 1000;
-    num.fill(0); den.fill(0); lab.fill(0);
+    num.fill(0); den.fill(0);
     for (let cx = MX0; cx < MX1; cx++) {
+      let n = 0, dd = 0;
       for (let cy = MR0; cy < MR1; cy++) {
         let syy = 0, sxx = 0, sxy = 0, syt = 0, sxt = 0, e = 0;
         for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {
@@ -209,31 +211,13 @@ function makeMotion(onStep) {
           const ix = xx > 0 && xx < MW - 1 ? ((A[i + 1] + B[i + 1]) - (A[i - 1] + B[i - 1])) / 4 : 0;
           syy += iy * iy; sxx += ix * ix; sxy += ix * iy; syt += iy * it; sxt += ix * it; e += it * it;
         }
-        const det = sxx * syy - sxy * sxy + 1e-3, g = cy * NCX + cx;
-        VY[g] = 0; EE[g] = e;
+        const det = sxx * syy - sxy * sxy + 1e-3;
         if (syy > 20 && sxx > 20 && det > 400) {
           const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));
-          if (Math.abs(vy) > VMIN) { VY[g] = vy; SG[g] = vy > 0 ? 1 : -1; } else SG[g] = 0;
-        } else SG[g] = 0;
-      }
-    }
-    // Ein Schritt bewegt eine zusammenhängende Kette von Zellen über mehrere Zeilen in dieselbe Richtung.
-    // Kleine Flecken (Hand, Rauschen) erfüllen das nicht und werden verworfen.
-    for (let g0 = 0; g0 < NCY * NCX; g0++) {
-      if (!SG[g0] || lab[g0]) continue;
-      let qn = 0, head = 0, rmin = 1e9, rmax = -1, cmin = 1e9, cmax = -1; Q[qn++] = g0; lab[g0] = 1;
-      while (head < qn) {
-        const g = Q[head++], r = (g / NCX) | 0, c = g - r * NCX;
-        if (r < rmin) rmin = r; if (r > rmax) rmax = r; if (c < cmin) cmin = c; if (c > cmax) cmax = c;
-        for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {   // kleine Lücken in der Kette erlaubt
-          const r2 = r + dr, c2 = c + dc;
-          if (r2 < MR0 || r2 >= MR1 || c2 < MX0 || c2 >= MX1) continue;
-          const h = r2 * NCX + c2;
-          if (!lab[h] && SG[h] === SG[g0]) { lab[h] = 1; Q[qn++] = h; }
+          n += vy * e; dd += e;
         }
       }
-      if (rmax - rmin + 1 >= api.minRun && cmax - cmin + 1 <= api.maxWide) for      // zu breit = ganzes Bild bewegt sich (Kamera), kein Bein
-       (let k = 0; k < qn; k++) { const g = Q[k], c = g % NCX; num[c] += VY[g] * EE[g]; den[c] += EE[g]; }
+      num[cx] = n; den[cx] = dd;
     }
     let sum = 0, mean = 0;
     for (let k = 0; k < NCX; k++) sum += den[k];
@@ -242,9 +226,7 @@ function makeMotion(onStep) {
     let rr = 0; for (let k = 0; k < NCX; k++) rr += x[k] * x[k];
     // Kamera wackelt/wird gehalten: alles bewegt sich gleichsinnig, beim Tippeln gegensinnig
     shakeEma += (Math.abs(mean) / (Math.sqrt(rr / (MX1 - MX0)) + 1e-6) - shakeEma) * Math.min(1, dt / .25);
-    api.sv = shakeEma;
-    if (shakeEma > 1) { if (!shakeSince) shakeSince = t; } else shakeSince = 0;
-    if (SHAKEGATE && shakeEma > 1 && t - shakeSince < 3000) hold = t + 600;
+    if (shakeEma > 1) hold = t + 600;
     if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }
     api.shake = false;
     const ac = Math.exp(-dt / 6);
@@ -278,7 +260,7 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'zone', 'delay', 'model', 'sound', 'motion', 'engine']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'zone', 'zonew', 'delay', 'model', 'sound', 'motion', 'engine']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
@@ -336,6 +318,12 @@ function record(lm, t, w, h, why, dval) {
   }
   if (!rec.started) {
     rec.started = true; beep(900);
+    // Während der Aufnahme: Antippen des Bildschirms = "hier war ein Schritt" (Vergleichswerte für mich, zählt nicht)
+    const ov = document.createElement('div'); ov.id = 'tapov';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;align-items:flex-start;justify-content:center;padding-top:90px;font:700 1.3rem system-ui;color:#fff;text-shadow:0 2px 6px #000;background:#0000;touch-action:none';
+    ov.textContent = 'Tippe bei jedem Schritt auf den Bildschirm';
+    ov.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); rec?.taps.push(Math.round(performance.now() - rec.from)); ov.style.background = '#fff3'; setTimeout(() => ov.style.background = '#0000', 80); });
+    document.body.appendChild(ov);
     try {
       const chunks = [], m = new MediaRecorder(video.srcObject);
       m.ondataavailable = e => chunks.push(e.data);
@@ -355,12 +343,12 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 19, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: +$('zone').value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, frames: rec.frames };
+    const data = { version: 21, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: +$('zone').value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
     $('save').textContent = 'Aufnahme speichern (App hat ' + (count - rec.frames[0].n) + ' Schritte gezählt)';
-    rec.media?.stop();
+    rec.media?.stop(); document.getElementById('tapov')?.remove();
     $('rec').textContent = 'Testaufnahme (20 s)'; rec = null;
     $('options').showModal();
   }
@@ -368,7 +356,7 @@ function record(lm, t, w, h, why, dval) {
 $('rec').onclick = () => {
   if (!running) { $('phase').textContent = 'Zuerst Start drücken'; return; }
   $('options').close();
-  rec = { from: performance.now() + 5000, frames: [] };
+  rec = { from: performance.now() + 5000, frames: [], taps: [] };
   $('save').hidden = true; $('replay').hidden = true; $('vsave').hidden = true;
 };
 
@@ -419,6 +407,7 @@ function motionStep(t) {
   if (t < blockedUntil) { motion.pause(); why = REASONS[1]; }
   else {
     motion.floor = 4.25 - $('sens').value * .25; motion.setRow(Math.round(NCY * $('zone').value / 100));
+    { const m = Math.round(NCX * (1 - $('zonew').value / 100) / 2); motion.setCols(m, NCX - m); }
     mCtx2.drawImage(video, 0, 0, MW * 4, MH * 4); mCtx.drawImage(mCan2, 0, 0, MW, MH);   // in zwei Stufen verkleinern
     const px = mCtx.getImageData(0, 0, MW, MH).data;
     for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
