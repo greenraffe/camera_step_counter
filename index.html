@@ -54,6 +54,9 @@
   #stage{border:14px solid transparent}
   #stage.good{border-color:#16a34a}
   #stage.bad{border-color:#f59e0b}
+  .panel-curve #stage{background:#0f1115}
+  .panel-curve #stage video{visibility:hidden}
+  .panel-curve #stage canvas{transform:none}
   /* vor dem ersten Schritt: größeres Bild zum Ausrichten */
   .view-number.setup #stage{height:40dvh}
   #numbers{width:100%}
@@ -74,6 +77,7 @@
   <footer><button id="start" disabled>Lade …</button><button id="reset">Zurück&shy;setzen</button></footer>
 </div>
 <dialog id="options">
+  <label>Fenster zeigt <select id="panel"><option value="cam">Kamerabild</option><option value="curve">Zählkurve</option></select></label>
   <label>Ansicht <select id="view"><option value="number">Große Zahl</option><option value="split">Bild und Zahl</option><option value="camera">Großes Bild</option></select></label>
   <label>Dunkles Design <input type="checkbox" id="dark"></label>
   <label>Intervall: 20 s normal, 10 s schnell <input type="checkbox" id="interval"></label>
@@ -93,7 +97,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 23 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 24 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -165,7 +169,8 @@ const MSCALE = 3.3;
 let MR0 = Math.round(NCY * .4), MR1 = Math.floor(NCY * .95), MX0 = 0, MX1 = NCX;   // Zone: Höhe und Breite einstellbar
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
-  const api = { pending: 0, floor: 2.0, setRows: (a, b) => { MR0 = a; MR1 = b; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
+  const cellV = new Float32Array(NCX * NCY);
+  const api = { cells: cellV, thr: 0, pending: 0, floor: 2.0, setRows: (a, b) => { MR0 = a; MR1 = b; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
   let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;
   function pause() { api.pending = 0; pend = []; prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
@@ -173,7 +178,7 @@ function makeMotion(onStep) {
     u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));
   }
   function zig(v, t) {
-    const thr = Math.max(api.floor, .3 * S);
+    const thr = Math.max(api.floor, .3 * S); api.thr = thr;
     if (!started) { started = true; ext = v; }
     const emit = () => {
       lastEmit = t;
@@ -212,7 +217,7 @@ function makeMotion(onStep) {
     const dtMs = t - lastT; lastT = t;
     if (!A || dtMs > 250) return;
     const dt = Math.max(dtMs, 8) / 1000;
-    num.fill(0); den.fill(0);
+    num.fill(0); den.fill(0); cellV.fill(0);
     for (let cx = MX0; cx < MX1; cx++) {
       let n = 0, dd = 0;
       for (let cy = MR0; cy < MR1; cy++) {
@@ -226,7 +231,7 @@ function makeMotion(onStep) {
         const det = sxx * syy - sxy * sxy + 1e-3;
         if (syy > 20 && sxx > 20 && det > 400) {
           const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));
-          n += vy * e; dd += e;
+          n += vy * e; dd += e; cellV[cy * NCX + cx] = vy * Math.min(1, e / 150);
         }
       }
       num[cx] = n; den[cx] = dd;
@@ -260,21 +265,22 @@ function makeMotion(onStep) {
 }
 // </motion>
 let flash = -1e9;
-let goAt = 0, goneAt = 0;
-const motion = makeMotion(t => { if (t < goAt) return; count++; stamps.push(t); lastStep = t; flash = t; });
+let goAt = 0, goneAt = 0, hist = [], marks = [], heat = new Float32Array(NCX * NCY);
+const motion = makeMotion(t => { if (t < goAt) return; marks.push(t); count++; stamps.push(t); lastStep = t; flash = t; });
 // --- Einstellungen (werden auf dem Handy gespeichert) ---
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
 function showPct() { for (const [i, o] of [['zh', 'zhv'], ['zonew', 'zonewv'], ['zpos', 'zposv']]) $(o).textContent = $(i).value + ' %'; }
 function apply() {
   showPct();
+  document.body.classList.toggle('panel-curve', $('panel').value === 'curve');
   setTimeout(() => { fitW = 0; fitCount(); }, 0);
   document.body.classList.remove('view-number', 'view-split', 'view-camera');
   document.body.classList.add('view-' + $('view').value);
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'delay', 'model', 'sound', 'motion', 'engine']) {
+for (const id of ['panel', 'view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'delay', 'model', 'sound', 'motion', 'engine']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('input', showPct);
@@ -358,7 +364,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 23, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 24, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -416,6 +422,45 @@ mCan2.width = MW * 4; mCan2.height = MH * 4; mCan.width = MW; mCan.height = MH;
 const mCtx2 = mCan2.getContext('2d', { willReadFrequently: true }), mCtx = mCan.getContext('2d', { willReadFrequently: true });
 mCtx2.imageSmoothingQuality = mCtx.imageSmoothingQuality = 'high';
 const mG = new Float32Array(MW * MH);
+function drawCurve(t, w, h) {
+  const u = w / 480, C = '#e5e7eb';
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#0f1115'; ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'top'; ctx.font = (15 * u) + 'px system-ui,sans-serif';
+  // 1) Bewegungsraster der Zone: gelb = Bewegung nach oben, blau = nach unten
+  ctx.fillStyle = C; ctx.fillText('Bewegung je Zelle:  gelb = hoch   blau = runter', 14 * u, 10 * u);
+  const gx = 14 * u, gy = 36 * u, gw = w - 28 * u, gh = h * .40, nc = MX1 - MX0, nr = MR1 - MR0;
+  const cw = gw / nc, ch = gh / nr;
+  for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+    const i = (MR0 + r) * NCX + (MX0 + c); heat[i] = .5 * heat[i] + .5 * motion.cells[i];
+    const v = heat[i], x = gx + (nc - 1 - c) * cw, y = gy + r * ch;   // gespiegelt wie im Selfie-Bild
+    ctx.fillStyle = Math.abs(v) < .03 ? '#1a1f29' : v < 0 ? 'rgba(250,204,21,' + Math.min(1, -v * 2.5) + ')' : 'rgba(56,189,248,' + Math.min(1, v * 2.5) + ')';
+    ctx.fillRect(x + 1, y + 1, cw - 2, ch - 2);
+  }
+  // 2) Kurve der abwechselnden Beinbewegung
+  const top = gy + gh + 28 * u, bot = h - 18 * u, mid = (top + bot) / 2, sx = 14 * u, ex = w - 70 * u;
+  ctx.fillStyle = C; ctx.fillText('Beinwechsel-Kurve (letzte 6 s): jede Umkehr = 1 Schritt', 14 * u, gy + gh + 6 * u);
+  hist.push([t, motion.d]); while (hist.length && t - hist[0][0] > 6000) hist.shift();
+  while (marks.length && t - marks[0] > 6000) marks.shift();
+  let mx = 10; for (const q of hist) mx = Math.max(mx, Math.abs(q[1]) * 1.15);
+  const X = tt => sx + (1 - (t - tt) / 6000) * (ex - sx), Y = d => mid - d / mx * (bot - top) / 2;
+  ctx.strokeStyle = '#374151'; ctx.lineWidth = u; ctx.beginPath(); ctx.moveTo(sx, mid); ctx.lineTo(ex, mid); ctx.stroke();
+  ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 2.5 * u; ctx.beginPath();
+  hist.forEach((q, i) => i ? ctx.lineTo(X(q[0]), Y(q[1])) : ctx.moveTo(X(q[0]), Y(q[1]))); ctx.stroke();
+  ctx.fillStyle = '#22c55e';
+  for (const m of marks) {
+    let best = hist[0]; for (const q of hist) if (Math.abs(q[0] - m) < Math.abs(best[0] - m)) best = q;
+    ctx.beginPath(); ctx.arc(X(m), Y(best[1]), 6 * u, 0, 7); ctx.fill();
+    ctx.fillRect(X(m) - u, top, 2 * u, bot - top);
+  }
+  // Schwelle: so groß muss ein Ausschlag mindestens sein, damit die Umkehr zählt
+  const th = motion.thr / mx * (bot - top) / 2, bx = w - 40 * u;
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(bx, mid - th / 2); ctx.lineTo(bx, mid + th / 2); ctx.stroke();
+  ctx.beginPath(); for (const yy of [mid - th / 2, mid + th / 2]) { ctx.moveTo(bx - 8 * u, yy); ctx.lineTo(bx + 8 * u, yy); } ctx.stroke();
+  ctx.fillStyle = '#f59e0b'; ctx.font = (13 * u) + 'px system-ui,sans-serif'; ctx.fillText('Schwelle', bx - 30 * u, mid + th / 2 + 8 * u);
+  ctx.font = (16 * u) + 'px system-ui,sans-serif';
+  const st = motion.shake ? ['Handy wackelt – zählt nicht', '#ef4444'] : t < goAt ? ['Los in ' + Math.ceil((goAt - t) / 1000) + ' s', '#f59e0b'] : motion.pending ? ['Anlauf: prüft Rhythmus', '#f59e0b'] : null;
+  if (st) { ctx.fillStyle = st[1]; ctx.fillText(st[0], 14 * u, h - 22 * u); }
+}
 function motionStep(t) {
   const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
   let why = '';
@@ -430,9 +475,12 @@ function motionStep(t) {
     if (t >= goAt && !goneAt) { goneAt = t; motion.pause(); if (+$('delay').value) beep(900); }   // Los: Zustand sauber starten
     if (rec && rec.started) (rec.raw ||= []).push([Math.round(t - rec.from), btoa(String.fromCharCode(...Uint8Array.from(mG, v => Math.round(v))))]);
   }
+  if ($('panel').value === 'curve') drawCurve(t, w, h);
+  else {
   // Zählzone zeigen; sie blitzt grün bei jedem Schritt
   ctx.strokeStyle = t - flash < 160 ? '#16a34a' : '#ffffffcc'; ctx.lineWidth = Math.max(4, w / 100);
   ctx.setLineDash([w / 25, w / 40]); ctx.strokeRect(w * MX0 / NCX, h * MR0 / NCY, w * (MX1 - MX0) / NCX, h * (MR1 - MR0) / NCY); ctx.setLineDash([]);
+  }
   $('stage').className = count && t - lastStep < 1500 ? 'good' : '';
   timer(t); phase(t);
   if (why) $('phase').textContent = why;
