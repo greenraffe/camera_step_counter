@@ -81,8 +81,10 @@
   <label>Pause, wenn das Handy gedreht wird <input type="checkbox" id="motion" checked></label>
   <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
   <label>Startverzögerung <select id="delay"><option value="0">keine</option><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option></select></label>
-  <label>Zone tiefer/höher <input type="range" id="zone" min="35" max="65" value="40"></label>
-  <label>Zone Breite <input type="range" id="zonew" min="30" max="100" value="100"></label>
+  <label>Zone Höhe <span><input type="range" id="zh" min="15" max="100" value="55"> <output id="zhv"></output></span></label>
+  <label>Zone Breite <span><input type="range" id="zonew" min="20" max="100" value="100"> <output id="zonewv"></output></span></label>
+  <label>Zone Position <span><input type="range" id="zpos" min="0" max="100" value="89"> <output id="zposv"></output></span></label>
+  <small style="margin:0">Position: 0 % = ganz oben im Bild, 100 % = ganz unten</small>
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <button id="rec">Testaufnahme (20 s)</button>
@@ -91,7 +93,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 22 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 23 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -159,11 +161,11 @@ function step(lm, t, w, h, sens) {
 // lernt selbst, in welchen Spalten die abwechselnde Beinbewegung steckt, und zählt jede
 // Richtungsumkehr dieses Signals als Schritt.
 const MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;
-const MR1 = Math.floor(NCY * .95), MSCALE = 3.3;
-let MR0 = Math.round(NCY * .4), MX0 = 0, MX1 = NCX;   // Zone: Höhe und Breite einstellbar
+const MSCALE = 3.3;
+let MR0 = Math.round(NCY * .4), MR1 = Math.floor(NCY * .95), MX0 = 0, MX1 = NCX;   // Zone: Höhe und Breite einstellbar
 function makeMotion(onStep) {
   const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);
-  const api = { pending: 0, floor: 2.0, setRow: r => { MR0 = r; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
+  const api = { pending: 0, floor: 2.0, setRows: (a, b) => { MR0 = a; MR1 = b; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };
   let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;
   function pause() { api.pending = 0; pend = []; prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }
   function reset() {
@@ -263,16 +265,19 @@ const motion = makeMotion(t => { if (t < goAt) return; count++; stamps.push(t); 
 // --- Einstellungen (werden auf dem Handy gespeichert) ---
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
+function showPct() { for (const [i, o] of [['zh', 'zhv'], ['zonew', 'zonewv'], ['zpos', 'zposv']]) $(o).textContent = $(i).value + ' %'; }
 function apply() {
+  showPct();
   setTimeout(() => { fitW = 0; fitCount(); }, 0);
   document.body.classList.remove('view-number', 'view-split', 'view-camera');
   document.body.classList.add('view-' + $('view').value);
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['view', 'dark', 'interval', 'sens', 'zone', 'zonew', 'delay', 'model', 'sound', 'motion', 'engine']) {
+for (const id of ['view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'delay', 'model', 'sound', 'motion', 'engine']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
+  el.addEventListener('input', showPct);
   el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
 }
 apply();
@@ -353,7 +358,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 22, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: +$('zone').value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 23, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -414,10 +419,10 @@ const mG = new Float32Array(MW * MH);
 function motionStep(t) {
   const w = canvas.width = video.videoWidth, h = canvas.height = video.videoHeight;
   let why = '';
+  motion.floor = 4.25 - $('sens').value * .25; { const hh = Math.max(3, Math.round(NCY * $('zh').value / 100)), r0 = Math.round((NCY - hh) * $('zpos').value / 100); motion.setRows(r0, r0 + hh); }
+    { const m = Math.round(NCX * (1 - $('zonew').value / 100) / 2); motion.setCols(m, NCX - m); }
   if (t < blockedUntil) { motion.pause(); why = REASONS[1]; }
   else {
-    motion.floor = 4.25 - $('sens').value * .25; motion.setRow(Math.round(NCY * $('zone').value / 100));
-    { const m = Math.round(NCX * (1 - $('zonew').value / 100) / 2); motion.setCols(m, NCX - m); }
     mCtx2.drawImage(video, 0, 0, MW * 4, MH * 4); mCtx.drawImage(mCan2, 0, 0, MW, MH);   // in zwei Stufen verkleinern
     const px = mCtx.getImageData(0, 0, MW, MH).data;
     for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
