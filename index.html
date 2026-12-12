@@ -91,16 +91,14 @@
   <small style="margin:0">Position: 0 % = ganz oben im Bild, 100 % = ganz unten</small>
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
-  <label>Mindestgröße der Bewegung <span><input type="range" id="minarea" min="0" max="40" value="6"> <output id="minareav"></output></span></label>
-  <button id="bgbtn">Hintergrund aufnehmen (Person raus)</button>
-  <small id="bgstate" style="margin-top:4px">Ohne Hintergrund wird nicht geprüft, ob eine Person im Bild steht.</small>
+  <label>Mindestgröße der Bewegung <span><input type="range" id="minarea" min="0" max="40" value="8"> <output id="minareav"></output></span></label>
   <button id="rec">Testaufnahme (20 s)</button>
   <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
   <div id="replay" hidden>
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 25 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 26 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -269,7 +267,7 @@ function makeMotion(onStep) {
 // </motion>
 let flash = -1e9;
 let goAt = 0, goneAt = 0, hist = [], marks = [], heat = new Float32Array(NCX * NCY);
-let gateOk = true, areaFrac = 0, areaHist = [], presence = 0, bgImg = null, bgCap = null;
+let gateOk = true, areaFrac = 0, areaHist = [];
 const motion = makeMotion(t => { if (t < goAt || !gateOk) return; marks.push(t); count++; stamps.push(t); lastStep = t; flash = t; });
 // --- Einstellungen (werden auf dem Handy gespeichert) ---
 let prefs = {};
@@ -363,12 +361,12 @@ function record(lm, t, w, h, why, dval) {
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100, a: Math.round(areaFrac * 1000) / 10, pr: Math.round(presence * 100),
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100, a: Math.round(areaFrac * 1000) / 10, g: gateOk ? 1 : 0,
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 25, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 26, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -463,7 +461,7 @@ function drawCurve(t, w, h) {
   ctx.fillStyle = '#f59e0b'; ctx.font = (13 * u) + 'px system-ui,sans-serif'; ctx.fillText('Schwelle', bx - 30 * u, mid + th / 2 + 8 * u);
   ctx.font = (16 * u) + 'px system-ui,sans-serif';
   ctx.fillStyle = gateOk ? '#9ca3af' : '#ef4444'; ctx.font = (13 * u) + 'px system-ui,sans-serif';
-  ctx.fillText('Bewegungsgröße ' + Math.round(areaFrac * 100) + ' % (min. ' + $('minarea').value + ' %)' + (bgImg ? ' · Person ' + Math.round(presence * 100) + ' %' : ''), 14 * u, h - 42 * u);
+  ctx.fillText('Bewegungsgröße ' + Math.round(areaFrac * 100) + ' % (min. ' + $('minarea').value + ' %)' + (gateOk ? '' : ' – zu klein, zählt nicht'), 14 * u, h - 42 * u);
   ctx.font = (16 * u) + 'px system-ui,sans-serif';
   const st = motion.shake ? ['Handy wackelt – zählt nicht', '#ef4444'] : t < goAt ? ['Los in ' + Math.ceil((goAt - t) / 1000) + ' s', '#f59e0b'] : motion.pending ? ['Anlauf: prüft Rhythmus', '#f59e0b'] : null;
   if (st) { ctx.fillStyle = st[1]; ctx.fillText(st[0], 14 * u, h - 22 * u); }
@@ -479,21 +477,11 @@ function motionStep(t) {
     const px = mCtx.getImageData(0, 0, MW, MH).data;
     for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
     motion.feed(mG, t);
-    // Filter 1: Größe der Bewegung (Anteil der Zonenzellen mit Bewegung, Maximum der letzten 0,5 s)
+    // Größenfilter: Anteil der Zonenzellen mit Bewegung (Maximum der letzten 0,5 s). Beine bewegen viel, Hände wenig.
     { let a = 0; for (const v of motion.cells) if (Math.abs(v) > .05) a++;
       areaHist.push([t, a / Math.max(1, (MR1 - MR0) * (MX1 - MX0))]); while (areaHist.length && t - areaHist[0][0] > 500) areaHist.shift();
       areaFrac = Math.max(...areaHist.map(q => q[1])); }
-    // Filter 2: Steht eine Person im Bild? (Vergleich mit dem aufgenommenen Hintergrund)
-    if (bgCap) {
-      if (t >= bgCap.from && t <= bgCap.until) { for (let i = 0; i < mG.length; i++) bgCap.sum[i] += mG[i]; bgCap.n++; }
-      if (t > bgCap.until) { if (bgCap.n) { bgImg = bgCap.sum.map(v => v / bgCap.n); $('bgstate').textContent = 'Hintergrund gespeichert – Zählen nur, wenn eine Person im Bild steht.'; beep(900); } bgCap = null; }
-    }
-    if (bgImg) {
-      let off = 0; for (let i = 0; i < mG.length; i++) off += mG[i] - bgImg[i]; off /= mG.length;
-      let c = 0, n = 0; for (let y = MR0 * MC; y < MR1 * MC; y++) for (let x = MX0 * MC; x < MX1 * MC; x++) { n++; if (Math.abs(mG[y * MW + x] - bgImg[y * MW + x] - off) > 25) c++; }
-      presence += (c / Math.max(1, n) - presence) * .3;
-    } else presence = 1;
-    gateOk = areaFrac * 100 >= $('minarea').value && presence >= .15;
+    gateOk = areaFrac * 100 >= $('minarea').value;
     if (t >= goAt && !goneAt) { goneAt = t; motion.pause(); if (+$('delay').value) beep(900); }   // Los: Zustand sauber starten
     if (rec && rec.started) (rec.raw ||= []).push([Math.round(t - rec.from), btoa(String.fromCharCode(...Uint8Array.from(mG, v => Math.round(v))))]);
   }
@@ -506,8 +494,7 @@ function motionStep(t) {
   $('stage').className = count && t - lastStep < 1500 ? 'good' : '';
   timer(t); phase(t);
   if (why) $('phase').textContent = why;
-  else if (bgCap) $('phase').textContent = performance.now() < bgCap.from ? 'Aus dem Bild gehen … ' + Math.ceil((bgCap.from - performance.now()) / 1000) : 'Hintergrund wird aufgenommen …';
-  else if (!gateOk && presence < .15) $('phase').textContent = 'Keine Person im Bild erkannt';
+  else if (!gateOk && count) $('phase').textContent = 'Bewegung zu klein (' + Math.round(areaFrac * 100) + ' %) – zählt nicht';
   else if (motion.shake) $('phase').textContent = 'Handy bewegt sich – ruhig hinstellen';
   else if (t < goAt) $('phase').textContent = 'Los in ' + Math.ceil((goAt - t) / 1000) + ' s – hinstellen, Hände ruhig';
   else if (!count) $('phase').textContent = 'Los! Beine in der Zone';
@@ -578,11 +565,6 @@ addEventListener('devicemotion', e => {
   if (rotHits >= 3) blockedUntil = Math.max(blockedUntil, performance.now() + 1500);
 });
 
-$('bgbtn').onclick = () => {
-  if (!running) { $('bgstate').textContent = 'Erst Start drücken, dann Hintergrund aufnehmen.'; return; }
-  const now = performance.now(); bgImg = null; bgCap = { from: now + 4000, until: now + 5500, sum: new Float32Array(MW * MH), n: 0 };
-  $('bgstate').textContent = 'Geh jetzt aus dem Bild – Aufnahme in 4 s.'; $('options').close();
-};
 $('reset').onclick = () => { count = 0; stamps = []; lastRate = 0; elapsed = 0; fast = false; document.body.classList.remove('fast');
   $('count').textContent = 0; $('info').textContent = 0; $('time').textContent = '00:00'; };
 
