@@ -92,13 +92,14 @@
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <label>Mindestgröße der Bewegung <span><input type="range" id="minarea" min="0" max="40" value="8"> <output id="minareav"></output></span></label>
+  <label>Mindesthöhe der Bewegung <span><input type="range" id="minh" min="0" max="100" value="60"> <output id="minhv"></output></span></label>
   <button id="rec">Testaufnahme (20 s)</button>
   <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
   <div id="replay" hidden>
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 26 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 27 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -267,12 +268,12 @@ function makeMotion(onStep) {
 // </motion>
 let flash = -1e9;
 let goAt = 0, goneAt = 0, hist = [], marks = [], heat = new Float32Array(NCX * NCY);
-let gateOk = true, areaFrac = 0, areaHist = [];
+let gateOk = true, areaFrac = 0, areaHist = [], hFrac = 0, hHist = [];
 const motion = makeMotion(t => { if (t < goAt || !gateOk) return; marks.push(t); count++; stamps.push(t); lastStep = t; flash = t; });
 // --- Einstellungen (werden auf dem Handy gespeichert) ---
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
-function showPct() { for (const [i, o] of [['zh', 'zhv'], ['zonew', 'zonewv'], ['zpos', 'zposv'], ['minarea', 'minareav']]) $(o).textContent = $(i).value + ' %'; }
+function showPct() { for (const [i, o] of [['zh', 'zhv'], ['zonew', 'zonewv'], ['zpos', 'zposv'], ['minarea', 'minareav'], ['minh', 'minhv']]) $(o).textContent = $(i).value + ' %'; }
 function apply() {
   showPct();
   document.body.classList.toggle('panel-curve', $('panel').value === 'curve');
@@ -282,7 +283,7 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['panel', 'view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'minarea', 'delay', 'model', 'sound', 'motion', 'engine']) {
+for (const id of ['panel', 'view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'minarea', 'minh', 'delay', 'model', 'sound', 'motion', 'engine']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('input', showPct);
@@ -361,12 +362,12 @@ function record(lm, t, w, h, why, dval) {
     } catch {}
   }
   const r = v => Math.round(v * 10000) / 10000;
-  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100, a: Math.round(areaFrac * 1000) / 10, g: gateOk ? 1 : 0,
+  rec.frames.push({ t: Math.round(t - rec.from), n: count, w: Math.max(0, REASONS.indexOf(why)), l: Math.round(curLum), d: dval === undefined ? undefined : Math.round(dval * 100) / 100, s: Math.round((motion.sv || 0) * 100) / 100, a: Math.round(areaFrac * 1000) / 10, h: Math.round(hFrac * 1000) / 10, g: gateOk ? 1 : 0,
     p: lm ? [23,24,25,26,27,28,29,30,31,32].map(i => [r(lm[i].x), r(lm[i].y), r(lm[i].visibility)]) : null });
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 26, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 27, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -461,7 +462,7 @@ function drawCurve(t, w, h) {
   ctx.fillStyle = '#f59e0b'; ctx.font = (13 * u) + 'px system-ui,sans-serif'; ctx.fillText('Schwelle', bx - 30 * u, mid + th / 2 + 8 * u);
   ctx.font = (16 * u) + 'px system-ui,sans-serif';
   ctx.fillStyle = gateOk ? '#9ca3af' : '#ef4444'; ctx.font = (13 * u) + 'px system-ui,sans-serif';
-  ctx.fillText('Bewegungsgröße ' + Math.round(areaFrac * 100) + ' % (min. ' + $('minarea').value + ' %)' + (gateOk ? '' : ' – zu klein, zählt nicht'), 14 * u, h - 42 * u);
+  ctx.fillText('Größe ' + Math.round(areaFrac * 100) + ' % (min. ' + $('minarea').value + ') · Höhe ' + Math.round(hFrac * 100) + ' % (min. ' + $('minh').value + ')' + (gateOk ? '' : ' – zu klein, zählt nicht'), 14 * u, h - 42 * u);
   ctx.font = (16 * u) + 'px system-ui,sans-serif';
   const st = motion.shake ? ['Handy wackelt – zählt nicht', '#ef4444'] : t < goAt ? ['Los in ' + Math.ceil((goAt - t) / 1000) + ' s', '#f59e0b'] : motion.pending ? ['Anlauf: prüft Rhythmus', '#f59e0b'] : null;
   if (st) { ctx.fillStyle = st[1]; ctx.fillText(st[0], 14 * u, h - 22 * u); }
@@ -481,7 +482,12 @@ function motionStep(t) {
     { let a = 0; for (const v of motion.cells) if (Math.abs(v) > .05) a++;
       areaHist.push([t, a / Math.max(1, (MR1 - MR0) * (MX1 - MX0))]); while (areaHist.length && t - areaHist[0][0] > 500) areaHist.shift();
       areaFrac = Math.max(...areaHist.map(q => q[1])); }
-    gateOk = areaFrac * 100 >= $('minarea').value;
+    // Höhenfilter: Beine bewegen die ganze Zonenhöhe, Hände nur einen Teil davon.
+    { let ra = 0; const nx = MX1 - MX0;
+      for (let cy = MR0; cy < MR1; cy++) { let c = 0; for (let cx = MX0; cx < MX1; cx++) if (Math.abs(motion.cells[cy * NCX + cx]) > .05) c++; if (c >= .1 * nx) ra++; }
+      hHist.push([t, ra / Math.max(1, MR1 - MR0)]); while (hHist.length && t - hHist[0][0] > 500) hHist.shift();
+      hFrac = Math.max(...hHist.map(q => q[1])); }
+    gateOk = areaFrac * 100 >= $('minarea').value && hFrac * 100 >= $('minh').value;
     if (t >= goAt && !goneAt) { goneAt = t; motion.pause(); if (+$('delay').value) beep(900); }   // Los: Zustand sauber starten
     if (rec && rec.started) (rec.raw ||= []).push([Math.round(t - rec.from), btoa(String.fromCharCode(...Uint8Array.from(mG, v => Math.round(v))))]);
   }
@@ -494,7 +500,7 @@ function motionStep(t) {
   $('stage').className = count && t - lastStep < 1500 ? 'good' : '';
   timer(t); phase(t);
   if (why) $('phase').textContent = why;
-  else if (!gateOk && count) $('phase').textContent = 'Bewegung zu klein (' + Math.round(areaFrac * 100) + ' %) – zählt nicht';
+  else if (!gateOk && count) $('phase').textContent = 'Bewegung zu klein/niedrig (' + Math.round(areaFrac * 100) + ' % / Höhe ' + Math.round(hFrac * 100) + ' %) – zählt nicht';
   else if (motion.shake) $('phase').textContent = 'Handy bewegt sich – ruhig hinstellen';
   else if (t < goAt) $('phase').textContent = 'Los in ' + Math.ceil((goAt - t) / 1000) + ' s – hinstellen, Hände ruhig';
   else if (!count) $('phase').textContent = 'Los! Beine in der Zone';
