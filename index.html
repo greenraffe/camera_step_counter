@@ -50,6 +50,12 @@
   dialog input[type=checkbox]{width:24px;height:24px}
   select{font-size:1rem;padding:8px}
   dialog button{width:100%;margin-top:10px;background:var(--bg)}
+  dialog .num{width:4.4em;font-size:1rem;padding:6px;text-align:right;border:1px solid var(--muted);border-radius:8px;background:var(--bg);color:var(--fg)}
+  dialog .u{display:inline-block;width:1.2em;color:var(--muted)}
+  dialog input[type=range]{width:100px}
+  dialog label>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+  dialog .row{display:flex;gap:8px}
+  dialog .row button{flex:1;margin-top:6px;padding:10px 4px}
   small{color:var(--muted);display:block;margin-top:12px;text-align:center}
   #stage{border:14px solid transparent}
   #stage.good{border-color:#16a34a}
@@ -77,29 +83,33 @@
   <footer><button id="start" disabled>Lade …</button><button id="reset">Zurück&shy;setzen</button></footer>
 </div>
 <dialog id="options">
+  <label>Raumprofil <select id="prof"></select></label>
+  <div class="row"><button id="profsave">Profil speichern</button><button id="profnew">Neu …</button><button id="profdel">Löschen</button></div>
+  <small style="margin:4px 0 8px">Ein Profil merkt sich Empfindlichkeit, Zone und die beiden Mindestwerte.</small>
   <label>Fenster zeigt <select id="panel"><option value="cam">Kamerabild</option><option value="curve">Zählkurve</option></select></label>
   <label>Ansicht <select id="view"><option value="number">Große Zahl</option><option value="split">Bild und Zahl</option><option value="camera">Großes Bild</option></select></label>
   <label>Dunkles Design <input type="checkbox" id="dark"></label>
   <label>Intervall: 20 s normal, 10 s schnell <input type="checkbox" id="interval"></label>
   <label>Ton bei Ausrichtung <input type="checkbox" id="sound" checked></label>
   <label>Pause, wenn das Handy gedreht wird <input type="checkbox" id="motion" checked></label>
-  <label>Empfindlichkeit <input type="range" id="sens" min="1" max="10" value="6"></label>
+  <label>Empfindlichkeit <span><input type="range" id="sens" min="1" max="12" value="6"> <input class="num" type="number" id="sensv" min="1" max="12" step="1" inputmode="numeric"><b class="u"></b></span></label>
+  <small style="margin:0">Hoch = auch schwache Bewegungen zählen (dunkler Raum, ca. 10–12). Niedrig = nur kräftige.</small>
   <label>Startverzögerung <select id="delay"><option value="0">keine</option><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option></select></label>
-  <label>Zone Höhe <span><input type="range" id="zh" min="15" max="100" value="55"> <output id="zhv"></output></span></label>
-  <label>Zone Breite <span><input type="range" id="zonew" min="20" max="100" value="100"> <output id="zonewv"></output></span></label>
-  <label>Zone Position <span><input type="range" id="zpos" min="0" max="100" value="89"> <output id="zposv"></output></span></label>
+  <label>Zone Höhe <span><input type="range" id="zh" min="15" max="100" value="55"> <input class="num" type="number" id="zhv" min="15" max="100" step="1" inputmode="numeric"><b class="u">%</b></span></label>
+  <label>Zone Breite <span><input type="range" id="zonew" min="20" max="100" value="100"> <input class="num" type="number" id="zonewv" min="20" max="100" step="1" inputmode="numeric"><b class="u">%</b></span></label>
+  <label>Zone Position <span><input type="range" id="zpos" min="0" max="100" value="89"> <input class="num" type="number" id="zposv" min="0" max="100" step="1" inputmode="numeric"><b class="u">%</b></span></label>
   <small style="margin:0">Position: 0 % = ganz oben im Bild, 100 % = ganz unten</small>
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
-  <label>Mindestgröße der Bewegung <span><input type="range" id="minarea" min="0" max="40" value="8"> <output id="minareav"></output></span></label>
-  <label>Mindesthöhe der Bewegung <span><input type="range" id="minh" min="0" max="100" value="60"> <output id="minhv"></output></span></label>
+  <label>Mindestgröße der Bewegung <span><input type="range" id="minarea" min="0" max="40" value="8"> <input class="num" type="number" id="minareav" min="0" max="40" step="1" inputmode="numeric"><b class="u">%</b></span></label>
+  <label>Mindesthöhe der Bewegung <span><input type="range" id="minh" min="0" max="100" value="60"> <input class="num" type="number" id="minhv" min="0" max="100" step="1" inputmode="numeric"><b class="u">%</b></span></label>
   <button id="rec">Testaufnahme (20 s)</button>
   <a id="save" hidden style="display:block;color:var(--accent);margin-top:10px">Aufnahme speichern</a>
   <div id="replay" hidden>
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 27 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 28 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -273,9 +283,39 @@ const motion = makeMotion(t => { if (t < goAt || !gateOk) return; marks.push(t);
 // --- Einstellungen (werden auf dem Handy gespeichert) ---
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('tippel')) || {}; } catch {}
-function showPct() { for (const [i, o] of [['zh', 'zhv'], ['zonew', 'zonewv'], ['zpos', 'zposv'], ['minarea', 'minareav'], ['minh', 'minhv']]) $(o).textContent = $(i).value + ' %'; }
+const NUM = [['sens', 'sensv'], ['zh', 'zhv'], ['zonew', 'zonewv'], ['zpos', 'zposv'], ['minarea', 'minareav'], ['minh', 'minhv']];
+function showPct() { for (const [i, o] of NUM) if (document.activeElement !== $(o)) $(o).value = $(i).value; }
+function savePrefs() { try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} }
+for (const [i, o] of NUM) $(o).addEventListener('change', () => {          // Wert eintippen statt Regler ziehen
+  const sl = $(i); let v = Math.round(+$(o).value); if (isNaN(v)) v = +sl.value;
+  v = Math.max(+sl.min, Math.min(+sl.max, v)); sl.value = v; $(o).value = v; sl.dispatchEvent(new Event('change'));
+});
+// Raumprofile
+const PKEYS = ['sens', 'zh', 'zonew', 'zpos', 'minarea', 'minh'];
+let profiles = null;
+try { profiles = JSON.parse(localStorage.getItem('tippelProfiles')); } catch {}
+if (!profiles || !Object.keys(profiles).length) profiles = {
+  Arbeitszimmer: { sens: 6, zh: 40, zonew: 78, zpos: 90, minarea: 10, minh: 60 },
+  Wohnzimmer: { sens: 11, zh: 40, zonew: 78, zpos: 90, minarea: 10, minh: 60 } };
+function saveProfiles() { try { localStorage.setItem('tippelProfiles', JSON.stringify(profiles)); } catch {} }
+function curVals() { const o = {}; for (const k of PKEYS) o[k] = +$(k).value; return o; }
+function fillProf() {
+  const sel = $('prof'); sel.innerHTML = '';
+  const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+  add('', '(eigene Einstellung)'); for (const n of Object.keys(profiles)) add(n, n);
+  sel.value = profiles[prefs.prof] ? prefs.prof : ''; markProf();
+}
+function markProf() {                                                      // * = Werte weichen vom Profil ab
+  const sel = $('prof'), n = sel.value; if (!n || !profiles[n]) return;
+  const dirty = PKEYS.some(k => +profiles[n][k] !== +$(k).value); sel.options[sel.selectedIndex].textContent = n + (dirty ? ' *' : '');
+}
+function setProfile(n) {
+  prefs.prof = n || '';
+  if (n && profiles[n]) for (const k of PKEYS) { $(k).value = profiles[n][k]; prefs[k] = $(k).value; }
+  savePrefs(); apply(); markProf();
+}
 function apply() {
-  showPct();
+  showPct(); if (typeof markProf === 'function' && $('prof').options.length) markProf();
   document.body.classList.toggle('panel-curve', $('panel').value === 'curve');
   setTimeout(() => { fitW = 0; fitCount(); }, 0);
   document.body.classList.remove('view-number', 'view-split', 'view-camera');
@@ -287,9 +327,24 @@ for (const id of ['panel', 'view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'z
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('input', showPct);
-  el.addEventListener('change', () => { prefs[id] = el[key]; try { localStorage.setItem('tippel', JSON.stringify(prefs)); } catch {} apply(); });
+  el.addEventListener('change', () => { prefs[id] = el[key]; savePrefs(); apply(); });
 }
-apply();
+fillProf(); apply();
+$('prof').addEventListener('change', () => setProfile($('prof').value));
+$('profsave').onclick = () => {
+  let n = $('prof').value;
+  if (!n) { n = (prompt('Name des Raums?') || '').trim(); if (!n) return; }
+  profiles[n] = curVals(); prefs.prof = n; savePrefs(); saveProfiles(); fillProf();
+  $('profsave').textContent = 'Gespeichert ✓'; setTimeout(() => { $('profsave').textContent = 'Profil speichern'; }, 1500);
+};
+$('profnew').onclick = () => {
+  const n = (prompt('Name des neuen Raums?') || '').trim(); if (!n) return;
+  profiles[n] = curVals(); prefs.prof = n; savePrefs(); saveProfiles(); fillProf();
+};
+$('profdel').onclick = () => {
+  const n = $('prof').value; if (!n || !confirm('Profil "' + n + '" löschen?')) return;
+  delete profiles[n]; prefs.prof = ''; savePrefs(); saveProfiles(); fillProf();
+};
 const ENGINE = $('engine').value;
 $('model').addEventListener('change', () => location.reload());
 $('engine').addEventListener('change', () => location.reload());
@@ -367,7 +422,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 27, engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 28, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
