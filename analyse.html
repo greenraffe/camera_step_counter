@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tippel-Zähler Analyse</title>
+<style>
+  :root{--bg:#f4f6f8;--card:#fff;--fg:#14171c;--mut:#6b7280;--line:#d9dee5;--accent:#2563eb;--ok:#16a34a;--warn:#f59e0b;--bad:#dc2626}
+  :root[data-theme=dark]{--bg:#0f1115;--card:#181b21;--fg:#eceff3;--mut:#9aa3b0;--line:#2a2f38;--accent:#60a5fa}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif}
+  header{padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-bottom:1px solid var(--line);background:var(--card)}
+  h1{font-size:18px;margin:0 12px 0 0}
+  .file{display:inline-flex;gap:8px;align-items:center;color:var(--mut);font-size:13px}
+  input[type=file]{font-size:13px;max-width:230px}
+  main{padding:16px 20px;display:grid;gap:14px;max-width:1500px;margin:auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .stats{display:flex;flex-wrap:wrap;gap:10px}
+  .stat{flex:1 1 150px}.stat b{display:block;font-size:26px;line-height:1.1}.stat span{color:var(--mut);font-size:12px}
+  .views{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .views figure{margin:0}.views figcaption{color:var(--mut);font-size:12px;margin-bottom:4px}
+  video,.px{width:100%;background:#000;border-radius:8px;display:block}
+  .px{image-rendering:pixelated;aspect-ratio:3/4;object-fit:contain}
+  canvas#chart{width:100%;height:340px;display:block;cursor:pointer}
+  .ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  button{font:inherit;padding:7px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  input[type=range]{accent-color:var(--accent)}
+  #seek{flex:1 1 300px}
+  .params{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 22px}
+  .params label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+  .params label span{display:flex;gap:6px;align-items:center}.params output{min-width:44px;text-align:right}
+  .leg{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mut);font-size:12px;margin-top:6px}
+  .leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  #hint{color:var(--mut);padding:30px;text-align:center}
+  small{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tippel-Zähler · Aufnahme-Analyse</h1>
+  <span class="file">Aufnahme (.json) <input type="file" id="fjson" accept=".json,application/json"></span>
+  <span class="file">Video (optional) <input type="file" id="fvid" accept="video/*,.webm,.mp4"></span>
+  <small id="meta"></small>
+  <label class="file" style="margin-left:auto"><input type="checkbox" id="dark"> Dunkel</label>
+</header>
+<main id="app" hidden>
+  <div class="card stats">
+    <div class="stat"><b id="sApp">–</b><span>Schritte laut App (Aufnahme)</span></div>
+    <div class="stat"><b id="sNew">–</b><span>Schritte Neuberechnung (mit den Reglern unten)</span></div>
+    <div class="stat"><b id="sTap">–</b><span>deine Tipps (falls getippt)</span></div>
+    <div class="stat"><b id="sCmp">–</b><span id="sCmpT">Vergleich Neuberechnung ↔ Tipps</span></div>
+  </div>
+  <div class="card">
+    <div class="views">
+      <figure><figcaption>Video (aus der App)</figcaption><video id="vid" playsinline muted></video><div id="novid" style="color:var(--mut);padding:30px 8px;text-align:center">Kein Video geladen – rechts siehst du, was die App gesehen hat.</div></figure>
+      <figure><figcaption>Was die App sieht (36×48) + Zone</figcaption><canvas id="raw" class="px" width="36" height="48"></canvas></figure>
+      <figure><figcaption>Bewegung je Zelle: gelb = hoch, blau = runter</figcaption><canvas id="heat" class="px" width="36" height="48"></canvas></figure>
+    </div>
+    <div class="ctl" style="margin-top:10px">
+      <button id="play" class="primary">▶ Abspielen</button>
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <span id="tlabel">0.00 s</span>
+      <label>Tempo <select id="speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option></select></label>
+      <label title="Wenn das Video gegenüber den Daten versetzt wirkt">Video-Versatz (ms) <input type="number" id="voff" value="0" step="50" style="width:80px"></label>
+    </div>
+  </div>
+  <div class="card">
+    <canvas id="chart"></canvas>
+    <div class="leg">
+      <span><i style="background:#2563eb"></i>Beinwechsel-Kurve D</span>
+      <span><i style="background:#16a34a"></i>Zählung (Neuberechnung)</span>
+      <span><i style="background:#dc2626"></i>Zählung vom Größenfilter verworfen</span>
+      <span><i style="background:#f59e0b"></i>deine Tipps</span>
+      <span><i style="background:#9ca3af"></i>Zählung der App damals</span>
+      <span>unten: Größe (grau) und Höhe (orange) der Bewegung in % der Zone, gestrichelt = Mindestwerte</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="params">
+      <label>Empfindlichkeit <span><input type="range" id="p_sens" min="1" max="12" value="6"><output></output></span></label>
+      <label>Zone Höhe <span><input type="range" id="p_zh" min="15" max="100" value="55"><output></output></span></label>
+      <label>Zone Breite <span><input type="range" id="p_zw" min="20" max="100" value="100"><output></output></span></label>
+      <label>Zone Position <span><input type="range" id="p_zp" min="0" max="100" value="89"><output></output></span></label>
+      <label>Mindestgröße der Bewegung <span><input type="range" id="p_min" min="0" max="40" value="8"><output></output></span></label>
+      <label>Mindesthöhe der Bewegung <span><input type="range" id="p_minh" min="0" max="100" value="60"><output></output></span></label>
+    </div>
+    <p><small>Die Regler rechnen die Aufnahme sofort mit demselben Zählcode wie die App neu. So siehst du, was eine andere Einstellung bei genau diesen Bildern gebracht hätte. Die Anfangswerte sind die aus der Aufnahme.</small> <button id="reset">Werte aus der Aufnahme</button></p>
+  </div>
+</main>
+<div id="hint">Wähle oben die Aufnahme-Datei (.json) aus. Optional das gespeicherte Video dazu.<br><small>Alles läuft nur in diesem Browser-Tab, nichts wird hochgeladen.</small></div>
+<script>
+const CORECODE = "\n// Bewegungsraster: misst je Bildspalte die vertikale Bewegung (Lucas-Kanade) im Beinbereich,\n// lernt selbst, in welchen Spalten die abwechselnde Beinbewegung steckt, und z\u00e4hlt jede\n// Richtungsumkehr dieses Signals als Schritt.\nconst MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;\nconst MSCALE = 3.3;\nlet MR0 = Math.round(NCY * .4), MR1 = Math.floor(NCY * .95), MX0 = 0, MX1 = NCX;   // Zone: H\u00f6he und Breite einstellbar\nfunction makeMotion(onStep) {\n  const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);\n  const cellV = new Float32Array(NCX * NCY);\n  const api = { cells: cellV, thr: 0, pending: 0, floor: 2.0, setRows: (a, b) => { MR0 = a; MR1 = b; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };\n  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;\n  function pause() { api.pending = 0; pend = []; prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }\n  function reset() {\n    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0;\n    u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));\n  }\n  function zig(v, t) {\n    const thr = Math.max(api.floor, .3 * S); api.thr = thr;\n    if (!started) { started = true; ext = v; }\n    const emit = () => {\n      lastEmit = t;\n      if (t - lastRaw > 2500) { warm = true; pend = []; }      // nach Pause: erst Rhythmus abwarten\n      lastRaw = t;\n      if (!warm) { onStep(t); return; }\n      if (pend.length && t - pend[pend.length - 1] > 1800) pend = [];\n      pend.push(t);\n      if (pend.length >= 4) {                                  // 4 gleichm\u00e4\u00dfige Schritte = echtes Tippeln\n        const iv = pend.slice(1).map((v, i) => v - pend[i]);\n        if (Math.max(...iv) < 2.5 * Math.min(...iv)) { warm = false; pend.forEach(onStep); pend = []; }\n        else pend.shift();\n      }\n      api.pending = warm ? pend.length : 0;\n    };\n    if (dirn === 0) {\n      if (v > ext + thr) { dirn = 1; ext = v; } else if (v < ext - thr) { dirn = -1; ext = v; } else if (v > ext) ext = v;\n    } else if (dirn === 1) {\n      if (v > ext) ext = v;\n      else if (ext - v > thr) {\n        emit();\n        S = S === 0 ? (lastExt === null ? ext - v : ext - lastExt) : .7 * S + .3 * Math.abs(ext - (lastExt === null ? v : lastExt));\n        lastExt = ext; dirn = -1; ext = v;\n      }\n    } else {\n      if (v < ext) ext = v;\n      else if (v - ext > thr) {\n        emit();\n        if (lastExt !== null) S = .7 * S + .3 * Math.abs(lastExt - ext);\n        lastExt = ext; dirn = 1; ext = v;\n      }\n    }\n  }\n  function feed(B, t) {                       // B: Graustufen MW*MH\n    const A = prev; prev = Float32Array.from(B);\n    const dtMs = t - lastT; lastT = t;\n    if (!A || dtMs > 250) return;\n    const dt = Math.max(dtMs, 8) / 1000;\n    num.fill(0); den.fill(0); cellV.fill(0);\n    for (let cx = MX0; cx < MX1; cx++) {\n      let n = 0, dd = 0;\n      for (let cy = MR0; cy < MR1; cy++) {\n        let syy = 0, sxx = 0, sxy = 0, syt = 0, sxt = 0, e = 0;\n        for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {\n          const y = cy * MC + dy, xx = cx * MC + dx, i = y * MW + xx, it = B[i] - A[i];\n          const iy = y > 0 && y < MH - 1 ? ((A[i + MW] + B[i + MW]) - (A[i - MW] + B[i - MW])) / 4 : 0;\n          const ix = xx > 0 && xx < MW - 1 ? ((A[i + 1] + B[i + 1]) - (A[i - 1] + B[i - 1])) / 4 : 0;\n          syy += iy * iy; sxx += ix * ix; sxy += ix * iy; syt += iy * it; sxt += ix * it; e += it * it;\n        }\n        const det = sxx * syy - sxy * sxy + 1e-3;\n        if (syy > 20 && sxx > 20 && det > 400) {\n          const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));\n          n += vy * e; dd += e; cellV[cy * NCX + cx] = vy * Math.min(1, e / 150);\n        }\n      }\n      num[cx] = n; den[cx] = dd;\n    }\n    let sum = 0, mean = 0;\n    for (let k = 0; k < NCX; k++) sum += den[k];\n    for (let k = MX0; k < MX1; k++) { x[k] = num[k] / (sum + 1e-3); mean += x[k]; }\n    mean /= (MX1 - MX0); for (let k = MX0; k < MX1; k++) x[k] -= mean;\n    let rr = 0; for (let k = 0; k < NCX; k++) rr += x[k] * x[k];\n    // Kamera wackelt/wird gehalten: alles bewegt sich gleichsinnig, beim Tippeln gegensinnig\n    shakeEma += (Math.abs(mean) / (Math.sqrt(rr / (MX1 - MX0)) + 1e-6) - shakeEma) * Math.min(1, dt / .25);\n    if (shakeEma > 1) hold = t + 600;\n    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }\n    api.shake = false;\n    const ac = Math.exp(-dt / 6);\n    for (let i = 0; i < NCX; i++) for (let j = 0; j < NCX; j++) C[i * NCX + j] = ac * C[i * NCX + j] + (1 - ac) * x[i] * x[j];\n    for (let r = 0; r < 2; r++) {             // gelernte Gewichtung: wichtigste Bewegungsrichtung der Spalten\n      const v = new Float64Array(NCX); let nv = 0, dot = 0;\n      for (let i = 0; i < NCX; i++) { let a = 0; for (let j = 0; j < NCX; j++) a += C[i * NCX + j] * u[j]; v[i] = a; nv += a * a; dot += a * u[i]; }\n      nv = Math.sqrt(nv);\n      if (nv > 1e-9) { const sg = dot < 0 ? -1 : 1; for (let i = 0; i < NCX; i++) u[i] = sg * v[i] / nv; }\n    }\n    let ux = 0; for (let k = 0; k < NCX; k++) ux += u[k] * x[k];\n    acc = acc * Math.exp(-dt) + ux;\n    api.d = acc * 100 / MH * MSCALE;\n    if (S > 0 && t - lastEmit > 1500) S *= Math.exp(-dt / 3);   // nach Pause wieder empfindlich\n    zig(api.d, t);\n  }\n  reset();\n  return api;\n}\n";
+const $ = id => document.getElementById(id);
+const CORE = new Function(CORECODE + ';return {makeMotion, NCX, NCY, MC, MW, MH};')();
+const {NCX, NCY, MW, MH} = CORE;
+let D = null, FR = [], TIMES = [], R = null, T = 0, playing = false, lastNow = 0, hasVid = false, startVals = null;
+const P = ['sens', 'zh', 'zw', 'zp', 'min', 'minh'];
+
+function decode(b){ const s = atob(b), a = new Float32Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+
+function zoneFromJson(d){
+  const z = d.zone;
+  if (Array.isArray(z)) return { zh: z[0], zw: z[1], zp: z[2] };
+  if (typeof z === 'number') { const hh = Math.max(15, 95 - z); return { zh: hh, zw: 100, zp: Math.round(Math.min(100, z / Math.max(1, 100 - hh) * 100)) }; }
+  return { zh: 55, zw: 100, zp: 89 };
+}
+
+function load(d){
+  if (!d.rawBin && (!d.raw || !d.raw.length)) { alert('In dieser Aufnahme sind keine Rohbilder (erst ab Version 19). Bitte eine neuere Aufnahme laden.'); return; }
+  D = d;
+  if (d.rawBin) { const n = d.rawBin.T.length; FR = []; for (let i = 0; i < n; i++) FR.push(d.rawBin.F.subarray(i * 1728, (i + 1) * 1728)); TIMES = Array.from(d.rawBin.T); }
+  else { FR = d.raw.map(r => decode(r[1])); TIMES = d.raw.map(r => r[0]); }
+  const z = zoneFromJson(d);
+  startVals = { sens: d.sens || 6, zh: z.zh, zw: z.zw, zp: z.zp, min: (d.minarea ?? 8), minh: (d.minh ?? 60) };
+  setParams(startVals);
+  $('app').hidden = false; $('hint').hidden = true;
+  $('meta').textContent = 'Version ' + (d.version ?? '?') + ' · ' + FR.length + ' Bilder · ' + (TIMES[TIMES.length - 1] / 1000).toFixed(1) + ' s' + (d.taps ? ' · ' + d.taps.length + ' Tipps' : '');
+  const f = d.frames || []; $('sApp').textContent = f.length ? Math.max(0, f[f.length - 1].n - f[0].n) : '–';
+  $('sTap').textContent = d.taps ? d.taps.length : '–';
+  $('seek').max = TIMES[TIMES.length - 1]; T = 0;
+  recompute();
+}
+function setParams(v){ for (const k of P) { $('p_' + k).value = v[k]; $('p_' + k).nextElementSibling.textContent = v[k] + (k === 'sens' ? '' : ' %'); } }
+function getParams(){ const o = {}; for (const k of P) o[k] = +$('p_' + k).value; return o; }
+
+function recompute(){
+  const p = getParams(), em = [], N = FR.length;
+  const hh = Math.max(3, Math.round(NCY * p.zh / 100)), r0 = Math.round((NCY - hh) * p.zp / 100), m = Math.round(NCX * (1 - p.zw / 100) / 2);
+  let gateOk = true;
+  const mo = CORE.makeMotion(t => em.push({ t, ok: gateOk, at: cur }));
+  mo.floor = 4.25 - p.sens * .25; mo.setRows(r0, r0 + hh); mo.setCols(m, NCX - m);
+  const dArr = new Float32Array(N), thr = new Float32Array(N), area = new Float32Array(N), hgt = new Float32Array(N), cells = new Float32Array(N * NCX * NCY), hist = [], hh2 = [];
+  let cur = 0, pp = 0; const pz = D.pauses || [];
+  for (let i = 0; i < N; i++) {
+    cur = TIMES[i]; while (pp < pz.length && pz[pp] <= cur) { mo.pause(); pp++; }   // Pausen der echten Einheit nachbilden
+    mo.feed(FR[i], cur);
+    let a = 0; for (const v of mo.cells) if (Math.abs(v) > .05) a++;
+    hist.push([cur, a / Math.max(1, hh * (NCX - 2 * m))]); while (hist[0][0] < cur - 500) hist.shift();
+    area[i] = Math.max(...hist.map(q => q[1])) * 100; 
+    let ra = 0; for (let cy = r0; cy < r0 + hh; cy++) { let c = 0; for (let cx2 = m; cx2 < NCX - m; cx2++) if (Math.abs(mo.cells[cy * NCX + cx2]) > .05) c++; if (c >= .1 * (NCX - 2 * m)) ra++; }
+    hh2.push([cur, ra / hh]); while (hh2[0][0] < cur - 500) hh2.shift();
+    hgt[i] = Math.max(...hh2.map(q => q[1])) * 100;
+    gateOk = area[i] >= p.min && hgt[i] >= p.minh;
+    dArr[i] = mo.d; thr[i] = mo.thr; cells.set(mo.cells, i * NCX * NCY);
+  }
+  R = { dArr, thr, area, hgt, cells, em, p, r0, hh, m, ok: em.filter(e => e.ok) };
+  // die Zählung eines Schritts wird dem Zeitpunkt zugeordnet, an dem er in der Kurve stattfand
+  $('sNew').textContent = R.ok.length;
+  compare(); draw(); show();
+}
+
+function compare(){
+  const taps = (D.taps || []).slice(), em = R.ok.map(e => e.t), used = new Set(); let hit = 0;
+  for (const t of taps) { let b = -1, bd = 400; em.forEach((e, i) => { const dd = Math.abs(e - t); if (!used.has(i) && dd < bd) { bd = dd; b = i; } }); if (b >= 0) { used.add(b); hit++; } }
+  if (!taps.length) { $('sCmp').textContent = '–'; $('sCmpT').textContent = 'Vergleich (nur mit Tipp-Aufnahme möglich)'; return; }
+  $('sCmp').textContent = hit + ' / ' + taps.length;
+  $('sCmpT').textContent = 'getroffen · ' + (em.length - hit) + ' zu viel · ' + (taps.length - hit) + ' fehlend (±0,4 s)';
+}
+
+const cvs = $('chart'), cx = cvs.getContext('2d');
+function draw(){
+  if (!R) return;
+  const dpr = devicePixelRatio || 1, W = cvs.clientWidth, H = cvs.clientHeight; cvs.width = W * dpr; cvs.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const css = getComputedStyle(document.documentElement), fg = css.getPropertyValue('--fg'), mut = css.getPropertyValue('--mut'), line = css.getPropertyValue('--line');
+  const L = 44, Rr = W - 10, tEnd = TIMES[TIMES.length - 1], X = t => L + t / tEnd * (Rr - L);
+  const aTop = 10, aBot = H * .66, bTop = H * .72, bBot = H - 22;
+  let mx = 10; for (const v of R.dArr) mx = Math.max(mx, Math.abs(v) * 1.1);
+  const Y = v => (aTop + aBot) / 2 - v / mx * (aBot - aTop) / 2;
+  cx.clearRect(0, 0, W, H); cx.font = '11px system-ui'; cx.fillStyle = mut; cx.strokeStyle = line; cx.lineWidth = 1;
+  for (let s = 0; s <= tEnd / 1000; s += 2) { cx.beginPath(); cx.moveTo(X(s * 1000), aTop); cx.lineTo(X(s * 1000), bBot); cx.stroke(); cx.fillText(s + ' s', X(s * 1000) - 8, H - 6); }
+  cx.beginPath(); cx.moveTo(L, Y(0)); cx.lineTo(Rr, Y(0)); cx.strokeStyle = mut; cx.stroke();
+  cx.fillText('Kurve D', 4, aTop + 10);
+  // verworfene Bereiche (Größenfilter) hinterlegen
+  const minA = R.p.min;
+  cx.fillStyle = 'rgba(220,38,38,.07)';
+  for (let i = 1; i < TIMES.length; i++) if (R.area[i] < minA || R.hgt[i] < R.p.minh) cx.fillRect(X(TIMES[i - 1]), aTop, Math.max(1, X(TIMES[i]) - X(TIMES[i - 1])), bBot - aTop);
+  // Kurve
+  cx.strokeStyle = '#2563eb'; cx.lineWidth = 1.6; cx.beginPath();
+  TIMES.forEach((t, i) => i ? cx.lineTo(X(t), Y(R.dArr[i])) : cx.moveTo(X(t), Y(R.dArr[i]))); cx.stroke();
+  // App damals
+  const f = D.frames || []; cx.fillStyle = '#9ca3af';
+  for (let i = 1; i < f.length; i++) if (f[i].n > f[i - 1].n) cx.fillRect(X(f[i].t) - 1, aBot + 2, 2, 8);
+  // Neuberechnung
+  const dAt = t => { let b = 0; for (let i = 0; i < TIMES.length; i++) if (Math.abs(TIMES[i] - t) < Math.abs(TIMES[b] - t)) b = i; return R.dArr[b]; };
+  for (const e of R.em) { cx.fillStyle = e.ok ? '#16a34a' : '#dc2626'; cx.beginPath(); cx.arc(X(e.t), Y(dAt(e.t)), 5, 0, 7); cx.fill(); }
+  // Tipps
+  cx.fillStyle = '#f59e0b';
+  for (const t of (D.taps || [])) { cx.beginPath(); cx.moveTo(X(t), aBot + 14); cx.lineTo(X(t) - 5, aBot + 24); cx.lineTo(X(t) + 5, aBot + 24); cx.fill(); }
+  // Größe
+  let am = Math.max(25, ...R.area) * 1.1; const Yb = v => bBot - v / am * (bBot - bTop);
+  cx.fillStyle = mut; cx.fillText('Größe % (grau)', 4, bTop + 10); cx.fillStyle = '#d97706'; cx.fillText('Höhe % (orange)', 4, bTop + 24);
+  cx.strokeStyle = '#9ca3af'; cx.lineWidth = 1.4; cx.beginPath(); TIMES.forEach((t, i) => i ? cx.lineTo(X(t), Yb(R.area[i])) : cx.moveTo(X(t), Yb(R.area[i]))); cx.stroke();
+  cx.strokeStyle = '#dc2626'; cx.setLineDash([5, 4]); cx.beginPath(); cx.moveTo(L, Yb(minA)); cx.lineTo(Rr, Yb(minA)); cx.stroke(); cx.setLineDash([]);
+  const Yh = v => bBot - v / 100 * (bBot - bTop);
+  cx.strokeStyle = '#d97706'; cx.lineWidth = 1.4; cx.beginPath(); TIMES.forEach((t, i) => i ? cx.lineTo(X(t), Yh(R.hgt[i])) : cx.moveTo(X(t), Yh(R.hgt[i]))); cx.stroke();
+  cx.strokeStyle = '#d97706'; cx.setLineDash([2, 4]); cx.beginPath(); cx.moveTo(L, Yh(R.p.minh)); cx.lineTo(Rr, Yh(R.p.minh)); cx.stroke(); cx.setLineDash([]);
+  chartMap = { L, Rr, tEnd };
+  // Cursor
+  cx.strokeStyle = fg; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(X(T), aTop); cx.lineTo(X(T), bBot); cx.stroke();
+}
+let chartMap = null;
+
+function idxAt(t){ let lo = 0, hi = TIMES.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (TIMES[m] < t) lo = m + 1; else hi = m; } return Math.min(TIMES.length - 1, lo); }
+
+const rawC = $('raw'), rawX = rawC.getContext('2d'), heatC = $('heat'), heatX = heatC.getContext('2d');
+function show(){
+  if (!R) return;
+  const i = idxAt(T), fr = FR[i], img = rawX.createImageData(MW, MH);
+  for (let k = 0; k < fr.length; k++) { img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = fr[k]; img.data[k * 4 + 3] = 255; }
+  rawX.putImageData(img, 0, 0);
+  const zx = R.m * 2, zy = R.r0 * 2, zw = (NCX - 2 * R.m) * 2, zh = R.hh * 2;
+  rawX.strokeStyle = '#f59e0b'; rawX.lineWidth = 1; rawX.setLineDash([2, 1.5]); rawX.strokeRect(zx + .5, zy + .5, zw - 1, zh - 1); rawX.setLineDash([]);
+  heatX.fillStyle = '#12151b'; heatX.fillRect(0, 0, MW, MH);
+  for (let r = 0; r < NCY; r++) for (let c = 0; c < NCX; c++) {
+    let v = 0; for (let k = 0; k < 3 && !v && i - k >= 0; k++) v = R.cells[(i - k) * NCX * NCY + r * NCX + c];   // doppelte Kamerabilder überspringen
+    if (Math.abs(v) < .03) continue; const a = Math.min(1, Math.abs(v) * 2.5);
+    heatX.fillStyle = v < 0 ? 'rgba(250,204,21,' + a + ')' : 'rgba(56,189,248,' + a + ')'; heatX.fillRect(c * 2, r * 2, 2, 2);
+  }
+  heatX.strokeStyle = '#f59e0b'; heatX.setLineDash([2, 1.5]); heatX.strokeRect(zx + .5, zy + .5, zw - 1, zh - 1); heatX.setLineDash([]);
+  $('tlabel').textContent = (T / 1000).toFixed(2) + ' s · Größe ' + R.area[i].toFixed(0) + ' % · Höhe ' + R.hgt[i].toFixed(0) + ' %';
+  $('seek').value = T; draw();
+}
+
+function seek(t){ T = Math.max(0, Math.min(TIMES[TIMES.length - 1], t)); if (hasVid) $('vid').currentTime = Math.max(0, (T + (+$('voff').value)) / 1000); show(); }
+function tick(now){
+  if (!playing) return;
+  const sp = +$('speed').value;
+  T += (now - lastNow) * sp; lastNow = now;
+  if (T >= TIMES[TIMES.length - 1]) { playing = false; $('play').textContent = '▶ Abspielen'; if (hasVid) $('vid').pause(); T = TIMES[TIMES.length - 1]; }
+  show(); requestAnimationFrame(tick);
+}
+$('play').onclick = () => {
+  if (!D) return;
+  if (playing) { playing = false; $('play').textContent = '▶ Abspielen'; if (hasVid) $('vid').pause(); return; }
+  if (T >= TIMES[TIMES.length - 1] - 50) T = 0;
+  playing = true; $('play').textContent = '❚❚ Pause'; lastNow = performance.now();
+  if (hasVid) { const v = $('vid'); v.playbackRate = +$('speed').value; v.currentTime = Math.max(0, (T + (+$('voff').value)) / 1000); v.play().catch(() => {}); }
+  requestAnimationFrame(tick);
+};
+$('seek').oninput = e => seek(+e.target.value);
+$('speed').onchange = () => { if (hasVid) $('vid').playbackRate = +$('speed').value; };
+$('voff').onchange = () => seek(T);
+cvs.addEventListener('click', e => { if (!chartMap) return; const r = cvs.getBoundingClientRect(), x = e.clientX - r.left; seek((x - chartMap.L) / (chartMap.Rr - chartMap.L) * chartMap.tEnd); });
+let deb = 0;
+for (const k of P) $('p_' + k).oninput = e => { e.target.nextElementSibling.textContent = e.target.value + (k === 'sens' ? '' : ' %'); clearTimeout(deb); deb = setTimeout(recompute, 60); };
+$('reset').onclick = () => { if (startVals) { setParams(startVals); recompute(); } };
+$('fjson').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { load(JSON.parse(await f.text())); } catch (err) { alert('Datei konnte nicht gelesen werden: ' + err.message); } };
+$('fvid').onchange = e => { const f = e.target.files[0]; if (!f) return; const v = $('vid'); v.src = URL.createObjectURL(f); hasVid = true; v.style.display = 'block'; $('novid').style.display = 'none'; v.onloadedmetadata = () => seek(T); };
+$('vid').style.display = 'none';
+try { if (localStorage.getItem('analyseDark') === '1') { $('dark').checked = true; document.documentElement.dataset.theme = 'dark'; } } catch (e) {}
+$('dark').onchange = () => { document.documentElement.dataset.theme = $('dark').checked ? 'dark' : ''; try { localStorage.setItem('analyseDark', $('dark').checked ? '1' : '0'); } catch (e) {} draw(); };
+addEventListener('resize', draw);
+// Einbettung in die App: ohne eigene Kopfzeile, Einheiten kommen per Nachricht aus dem Tagebuch
+if (/embed/.test(location.search)) document.querySelector('header h1').style.display = 'none';
+addEventListener('message', e => {
+  if (e.source !== parent) return; const m = e.data; if (!m || m.type !== 'session') return;
+  const frames = [{ t: 0, n: 0 }, ...m.st.map((t, i) => ({ t, n: i + 1 }))];
+  load({ version: m.meta.version, sens: m.meta.sens, zone: m.meta.zone, minarea: m.meta.minarea, minh: m.meta.minh, rawBin: { T: m.T, F: new Uint8Array(m.F) }, pauses: m.pauses, frames });
+});
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => { e.preventDefault(); for (const f of e.dataTransfer.files) { if (/json$/i.test(f.name)) { try { load(JSON.parse(await f.text())); } catch (err) { alert(err.message); } } else if (f.type.startsWith('video') || /\.(webm|mp4)$/i.test(f.name)) { $('vid').src = URL.createObjectURL(f); hasVid = true; $('vid').style.display = 'block'; $('novid').style.display = 'none'; } } });
+</script>
+</body>
+</html>

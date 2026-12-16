@@ -65,6 +65,27 @@
   #ddetail h3{margin:4px 0 8px}
   #ddetail p{margin:6px 0;text-align:left}
   dialog .row button{flex:1;margin-top:6px;padding:10px 4px}
+  /* Ansichten außerhalb des Zählers */
+  body.sec-open{background:var(--bg)!important;color:var(--fg)!important;text-shadow:none}
+  .sec{height:100vh;height:100dvh;overflow:auto;text-align:left;padding:12px 16px;max-width:1250px;margin:auto}
+  .sh{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+  .sh strong{flex:1;font-size:1.15rem}
+  .sh button{padding:9px 14px;font-size:1rem}
+  .card{background:var(--card);border-radius:16px;padding:12px;box-shadow:0 1px 4px #0002}
+  .dgrid{display:grid;grid-template-columns:1fr;gap:12px}
+  @media(min-width:900px){.dgrid{grid-template-columns:340px 1fr;align-items:start}#dbackl{display:none}}
+  @media(max-width:899px){#v-diary.det #dlistcard{display:none}#v-diary:not(.det) #ddetail{display:none}}
+  #dlist .mi{display:flex;flex-direction:column;gap:2px;font-size:1rem;margin-top:6px}
+  #dlist .mi.sel{outline:2px solid var(--accent)}
+  .dstats{display:flex;flex-wrap:wrap;gap:6px 20px;margin:2px 0 8px}
+  .dstats div{min-width:96px}.dstats b{display:block;font-size:1.2rem}.dstats span{color:var(--muted);font-size:.8rem}
+  canvas.dc{position:static;display:block;transform:none;width:100%;background:var(--bg);border-radius:10px;inset:auto}
+  .dctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  .dctl input[type=range]{flex:1 1 180px}
+  #dsus button{display:inline-block;width:auto;margin:0 6px 6px 0;padding:4px 10px;font-size:.85rem}
+  #v-test{display:flex;flex-direction:column;padding-bottom:8px}
+  #tframe{flex:1;width:100%;border:0;border-radius:12px;background:var(--bg);min-height:0}
+  #tmsg{color:var(--muted);font-size:.85rem;min-height:1.2em;margin:0 0 6px}
   small{color:var(--muted);display:block;margin-top:12px;text-align:center}
   #stage{border:14px solid transparent}
   #stage.good{border-color:#16a34a}
@@ -91,29 +112,46 @@
   </main>
   <footer><button id="start" disabled>Lade …</button><button id="reset">Zurück&shy;setzen</button></footer>
 </div>
+<section id="v-diary" class="sec" hidden>
+  <div class="sh"><button class="goc">‹ Zähler</button><strong>Trainingstagebuch</strong><button class="menub" aria-label="Menü">☰</button></div>
+  <div id="dmsg" style="color:var(--muted);font-size:.85rem;min-height:1.2em;margin-bottom:6px"></div>
+  <div class="dgrid">
+    <div class="card" id="dlistcard"><div id="dlist"></div></div>
+    <div class="card" id="ddetail" hidden>
+      <button id="dbackl" class="mi" style="margin:0 0 8px">‹ Liste</button>
+      <h3 id="dtitle" style="margin:4px 0 8px"></h3>
+      <div class="dstats" id="dstats"></div>
+      <small style="text-align:left;margin:0 0 4px">Ganze Einheit: Schritte pro 30 Sekunden. Rot = Doppelverdacht, grau = Zähler war durch den Größen- oder Höhenfilter gesperrt. In die Grafik tippen, um zu springen.</small>
+      <canvas id="dov" class="dc" data-h="130"></canvas>
+      <div class="dctl"><button id="dprev">◀</button><button id="dnext">▶</button><input type="range" id="dpos" min="0" max="1000" value="0">
+        <select id="dwin"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="40">40 s</option><option value="90">90 s</option></select></div>
+      <canvas id="dzoom" class="dc" data-h="300"></canvas>
+      <small style="text-align:left;margin:4px 0 0"><b style="color:#2563eb">Kurve</b> · <b style="color:#dc2626">Schwelle</b> · <b style="color:#16a34a">gezählt</b> · <b style="color:#d97706">Doppelverdacht</b> · grau = gesperrt · unten: Größe (grau) und Höhe (orange)</small>
+      <div class="dstats" style="margin-top:10px"><b id="dsuslbl" style="font-size:1rem">Auffällige Stellen</b></div>
+      <div id="dsus"></div>
+      <div class="row" style="flex-wrap:wrap"><button id="ddetailb">🔬 Detailanalyse ab hier (60 s)</button></div>
+      <small id="ddetailnote" style="text-align:left"></small>
+      <div class="row"><button id="dexport">Exportieren</button><button id="ddel">Löschen</button></div>
+    </div>
+  </div>
+</section>
+<section id="v-test" class="sec" hidden>
+  <div class="sh"><button class="goc">‹ Zähler</button><strong>Analyse</strong><button class="menub" aria-label="Menü">☰</button></div>
+  <div id="tmsg"></div>
+  <iframe id="tframe" title="Analyse"></iframe>
+</section>
 <dialog id="mainmenu">
-  <button class="mi" id="mi-set">⚙ Einstellungen</button>
+  <button class="mi" id="mi-counter">🏃 Zähler</button>
   <button class="mi" id="mi-diary">📒 Trainingstagebuch</button>
-  <a class="mi" href="tagebuch.html" target="_blank">📈 Auswertung am PC (Tagebuch-Seite)</a>
-  <a class="mi" href="analyse.html" target="_blank">🔬 Analyse von Testaufnahmen</a>
+  <button class="mi" id="mi-test">🔬 Analyse (Testaufnahmen)</button>
+  <button class="mi" id="mi-set">⚙ Einstellungen</button>
   <div id="acct">Nicht angemeldet – Einheiten bleiben nur auf diesem Handy.</div>
   <button class="mi" id="login">Mit Google anmelden</button>
   <button class="mi" id="syncnow" hidden>Jetzt synchronisieren</button>
   <div id="syncmsg"></div>
   <button id="mclose">Schließen</button>
 </dialog>
-<dialog id="diary">
-  <div id="dlist"></div>
-  <div id="ddetail" hidden>
-    <h3 id="dtitle"></h3>
-    <p id="dstats"></p>
-    <canvas id="dcanvas"></canvas>
-    <p id="dnote"></p>
-    <div class="row"><button id="dexport">Exportieren</button><button id="ddel">Löschen</button></div>
-    <button id="dback">‹ Zurück zur Liste</button>
-  </div>
-  <button id="dclose">Schließen</button>
-</dialog>
+
 <dialog id="options">
   <label>Raumprofil <select id="prof"></select></label>
   <div class="row"><button id="profsave">Profil speichern</button><button id="profnew">Neu …</button><button id="profdel">Löschen</button></div>
@@ -131,6 +169,9 @@
   <label>Zone Breite <span><input type="range" id="zonew" min="20" max="100" value="100"> <input class="num" type="number" id="zonewv" min="20" max="100" step="1" inputmode="numeric"><b class="u">%</b></span></label>
   <label>Zone Position <span><input type="range" id="zpos" min="0" max="100" value="89"> <input class="num" type="number" id="zposv" min="0" max="100" step="1" inputmode="numeric"><b class="u">%</b></span></label>
   <small style="margin:0">Position: 0 % = ganz oben im Bild, 100 % = ganz unten</small>
+  <label>Detailaufnahmen behalten <select id="detailn"><option value="0">aus</option><option value="5">letzte 5</option><option value="10" selected>letzte 10</option><option value="20">letzte 20</option></select></label>
+  <label>Detailaufnahmen online speichern <input type="checkbox" id="detailcloud" checked></label>
+  <small style="margin:0">Detailaufnahmen sind die Rohbilder für die Detailanalyse (ca. 10–20 MB pro 13 Minuten).</small>
   <label>Zählmethode <select id="engine"><option value="motion">Bewegungsraster (empfohlen)</option><option value="pose">Körpermodell</option></select></label>
   <label>Körpermodell <select id="model"><option value="full">Genau</option><option value="lite">Schnell</option></select></label>
   <label>Mindestgröße der Bewegung <span><input type="range" id="minarea" min="0" max="40" value="8"> <input class="num" type="number" id="minareav" min="0" max="40" step="1" inputmode="numeric"><b class="u">%</b></span></label>
@@ -141,7 +182,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 29 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 30 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -355,7 +396,7 @@ function apply() {
   document.documentElement.classList.toggle('dark', $('dark').checked);
   document.querySelector('meta[name=theme-color]').content = $('dark').checked ? '#0f1115' : '#ffffff';
 }
-for (const id of ['panel', 'view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'minarea', 'minh', 'delay', 'model', 'sound', 'motion', 'engine']) {
+for (const id of ['panel', 'view', 'dark', 'interval', 'sens', 'zh', 'zonew', 'zpos', 'minarea', 'minh', 'delay', 'model', 'sound', 'motion', 'engine', 'detailn', 'detailcloud']) {
   const el = $(id), key = el.type === 'checkbox' ? 'checked' : 'value';
   if (id in prefs) el[key] = prefs[id];
   el.addEventListener('input', showPct);
@@ -380,11 +421,13 @@ $('profdel').onclick = () => {
 const ENGINE = $('engine').value;
 $('model').addEventListener('change', () => location.reload());
 $('engine').addEventListener('change', () => location.reload());
-$('menu').onclick = () => { $('mainmenu').showModal(); loadFB().catch(() => {}); };   // Firebase schon laden, damit der Google-Knopf sofort reagiert
+for (const b of document.querySelectorAll('#menu, .menub')) b.onclick = () => { $('mainmenu').showModal(); loadFB().catch(() => {}); };   // Firebase schon laden, damit der Google-Knopf sofort reagiert
 $('mclose').onclick = () => $('mainmenu').close();
 $('mi-set').onclick = () => { $('mainmenu').close(); $('options').showModal(); };
-$('mi-diary').onclick = () => { $('mainmenu').close(); openDiary(); };
-$('dclose').onclick = () => $('diary').close();
+$('mi-counter').onclick = () => { $('mainmenu').close(); go('counter'); };
+$('mi-diary').onclick = () => { $('mainmenu').close(); go('diary'); };
+$('mi-test').onclick = () => { $('mainmenu').close(); go('test'); };
+for (const b of document.querySelectorAll('.goc')) b.onclick = () => go('counter');
 $('speed').onchange = () => { $('clip').playbackRate = $('clip').defaultPlaybackRate = +$('speed').value; };
 $('close').onclick = () => $('options').close();
 
@@ -458,7 +501,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 29, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 30, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -563,12 +606,14 @@ function motionStep(t) {
   let why = '';
   motion.floor = 4.25 - $('sens').value * .25; { const hh = Math.max(3, Math.round(NCY * $('zh').value / 100)), r0 = Math.round((NCY - hh) * $('zpos').value / 100); motion.setRows(r0, r0 + hh); }
     { const m = Math.round(NCX * (1 - $('zonew').value / 100) / 2); motion.setCols(m, NCX - m); }
-  if (t < blockedUntil) { motion.pause(); why = REASONS[1]; }
+  if (t < blockedUntil) { motion.pause(); why = REASONS[1]; if (sess && t >= goAt && t - sess.lastP > 500) { sess.lastP = t; sess.pauses.push(Math.round(t - sess.t0)); } }
   else {
     mCtx2.drawImage(video, 0, 0, MW * 4, MH * 4); mCtx.drawImage(mCan2, 0, 0, MW, MH);   // in zwei Stufen verkleinern
     const px = mCtx.getImageData(0, 0, MW, MH).data;
     for (let i = 0, j = 0; i < mG.length; i++, j += 4) mG[i] = .299 * px[j] + .587 * px[j+1] + .114 * px[j+2];
     motion.feed(mG, t);
+    if (sess && t >= goAt && +$('detailn').value > 0) {                                 // Detailaufnahme: Rohbilder der Einheit
+      sess.rq.T.push(Math.round(t - sess.t0)); sess.rq.F.push(Uint8Array.from(mG, v => v < 0 ? 0 : v > 255 ? 255 : Math.round(v))); if (sess.rq.T.length >= 150) flushRaw(sess); }
     // Größenfilter: Anteil der Zonenzellen mit Bewegung (Maximum der letzten 0,5 s). Beine bewegen viel, Hände wenig.
     { let a = 0; for (const v of motion.cells) if (Math.abs(v) > .05) a++;
       areaHist.push([t, a / Math.max(1, (MR1 - MR0) * (MX1 - MX0))]); while (areaHist.length && t - areaHist[0][0] > 500) areaHist.shift();
@@ -582,7 +627,7 @@ function motionStep(t) {
     if (sess && t >= goAt && t - sess.lastS >= 100) {                 // Kurvenprotokoll: 10 Werte pro Sekunde
       sess.lastS = t; const c = sess.cv; c.T.push(Math.round(t - sess.t0)); c.D.push(Math.round(motion.d * 10)); c.R.push(Math.round(motion.thr * 10));
       c.A.push(Math.round(areaFrac * 100)); c.H.push(Math.round(hFrac * 100)); c.G.push(gateOk ? 1 : 0); }
-    if (t >= goAt && !goneAt) { goneAt = t; motion.pause(); if (+$('delay').value) beep(900); }   // Los: Zustand sauber starten
+    if (t >= goAt && !goneAt) { goneAt = t; motion.pause(); if (sess) sess.pauses.push(Math.round(t - sess.t0)); if (+$('delay').value) beep(900); }   // Los: Zustand sauber starten
     if (rec && rec.started) (rec.raw ||= []).push([Math.round(t - rec.from), btoa(String.fromCharCode(...Uint8Array.from(mG, v => Math.round(v))))]);
   }
   if ($('panel').value === 'curve') drawCurve(t, w, h);
@@ -643,17 +688,33 @@ function loop() {
 }
 
 
+// ===================== Ansichten (Zähler / Tagebuch / Analyse) =====================
+const VIEWS = { counter: $('app'), diary: $('v-diary'), test: $('v-test') };
+let curView = 'counter';
+function show(v) {
+  if (!VIEWS[v]) v = 'counter';
+  if (v !== 'counter' && running) $('start').click();            // läuft noch: erst beenden (speichert die Einheit)
+  curView = v; for (const k in VIEWS) VIEWS[k].hidden = k !== v;
+  document.body.classList.toggle('sec-open', v !== 'counter');
+  if (v === 'diary') { $('v-diary').classList.remove('det'); loadDiary(); }
+  if (v === 'test') initTest();
+}
+function go(v) { const h = v === 'counter' ? '' : v; if (location.hash.slice(1) === h) show(v); else location.hash = h; }
+addEventListener('hashchange', () => show(location.hash.slice(1) || 'counter'));
+
 // ===================== Trainingstagebuch (lokal) + Google-Sync =====================
 let sess = null, lastAuto = 0;
-const newSession = t => ({ id: Date.now(), t0: t, rev: 0, lastS: -1e9, steps: [], cv: { T: [], D: [], R: [], A: [], H: [], G: [] } });
+const newSession = t => ({ id: Date.now(), t0: t, rev: 0, lastS: -1e9, lastP: -1e9, steps: [], pauses: [], cv: { T: [], D: [], R: [], A: [], H: [], G: [] },
+  rq: { T: [], F: [] }, rawN: 0, rawIdx: [], rawChain: Promise.resolve() });
 function stopInfo() {                                   // nach Stopp: Durchschnitt der Einheit statt Momentanrate
   const avg = elapsed > 0 ? Math.round(count / (elapsed / 60000)) : 0;
   $('info').textContent = avg; $('infolbl').textContent = 'Ø Schritte/min';
 }
 let _db = null;
 const idb = () => _db ||= new Promise((res, rej) => {
-  const r = indexedDB.open('tippel-tagebuch', 1);
-  r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('sessions', { keyPath: 'id' }); d.createObjectStore('curves', { keyPath: 'id' }); };
+  const r = indexedDB.open('tippel-tagebuch', 2);
+  r.onupgradeneeded = () => { const d = r.result; for (const n of ['sessions', 'curves']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' });
+    if (!d.objectStoreNames.contains('raw')) d.createObjectStore('raw', { keyPath: 'key' }); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });
 const dbOp = async (store, mode, fn) => { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction(store, mode); const rq = fn(tx.objectStore(store)); tx.oncomplete = () => res(rq?.result); tx.onerror = () => rej(tx.error); }); };
@@ -661,68 +722,220 @@ const dbPut = (st, o) => dbOp(st, 'readwrite', s => s.put(o));
 const dbGet = (st, k) => dbOp(st, 'readonly', s => s.get(k));
 const dbAll = st => dbOp(st, 'readonly', s => s.getAll());
 const dbDel = (st, k) => dbOp(st, 'readwrite', s => s.delete(k));
-async function saveSession(final, sx = sess) {
-  if (!sx || !sx.steps.length) return;
-  try {
-    sx.rev++;
-    const dur = elapsed, n = sx.steps.length;
-    const r = { id: sx.id, v: 29, date: new Date(sx.id).toISOString(), dur, steps: n, avg: dur > 0 ? Math.round(n / (dur / 60000)) : 0,
-      prof: prefs.prof || '', sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minarea: +$('minarea').value, minh: +$('minh').value,
-      st: sx.steps.slice(), rev: sx.rev, synced: false };
-    await dbPut('sessions', r); await dbPut('curves', { id: sx.id, cv: sx.cv });
-    const keys = (await dbAll('curves')).map(c => c.id).sort((a, b) => b - a);   // nur die letzten 30 Kurven behalten
-    for (const k of keys.slice(30)) await dbDel('curves', k);
-    if (final) syncAll();
-  } catch {}
+
+// ----- Rohbilder: Differenzbild + gzip, in Blöcken zu 150 Bildern
+const FSZ = 1728;
+async function pipe(u8, Stream, kind) { const cs = new Stream(kind), w = cs.writable.getWriter(); w.write(u8); w.close(); return new Uint8Array(await new Response(cs.readable).arrayBuffer()); }
+async function encodeChunk(times, frames) {
+  const n = frames.length, buf = new Uint8Array(2 + 4 * n + FSZ * n), dv = new DataView(buf.buffer);
+  dv.setUint16(0, n); times.forEach((t, i) => dv.setUint32(2 + 4 * i, t));
+  let o = 2 + 4 * n;
+  for (let i = 0; i < n; i++, o += FSZ) { const f = frames[i], p = i ? frames[i - 1] : null; for (let j = 0; j < FSZ; j++) buf[o + j] = (f[j] - (p ? p[j] : 0)) & 255; }
+  return pipe(buf, CompressionStream, 'gzip');
+}
+async function decodeChunk(bytes) {
+  const buf = await pipe(bytes, DecompressionStream, 'gzip'), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), n = dv.getUint16(0);
+  const T = [], F = new Uint8Array(FSZ * n); let o = 2 + 4 * n;
+  for (let i = 0; i < n; i++) T.push(dv.getUint32(2 + 4 * i));
+  for (let i = 0; i < n; i++, o += FSZ) for (let j = 0; j < FSZ; j++) F[i * FSZ + j] = ((i ? F[(i - 1) * FSZ + j] : 0) + buf[o + j]) & 255;
+  return { T, F };
+}
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = t => { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+function flushRaw(sx) {
+  const T = sx.rq.T, F = sx.rq.F; if (!T.length) return sx.rawChain;
+  sx.rq = { T: [], F: [] }; const n = sx.rawN++; sx.rawIdx.push([T[0], T[T.length - 1]]);
+  sx.rawChain = sx.rawChain.then(async () => { const bytes = await encodeChunk(T, F); await dbPut('raw', { key: sx.id + '_' + n, id: sx.id, n, bytes }); }).catch(() => {});
+  return sx.rawChain;
+}
+
+// ----- Einheit speichern (immer nacheinander)
+let saveChain = Promise.resolve();
+const saveSession = (final, sx = sess) => saveChain = saveChain.then(() => doSave(final, sx)).catch(() => {});
+async function doSave(final, sx) {
+  if (!sx) return;
+  if (final) await flushRaw(sx);
+  if (!sx.steps.length) { if (final) for (let n = 0; n < sx.rawN; n++) dbDel('raw', sx.id + '_' + n).catch(() => {}); return; }
+  sx.rev++;
+  const dur = elapsed, n = sx.steps.length, old = await dbGet('sessions', sx.id).catch(() => null);
+  const r = { id: sx.id, v: 30, date: new Date(sx.id).toISOString(), dur, steps: n, avg: dur > 0 ? Math.round(n / (dur / 60000)) : 0,
+    prof: prefs.prof || '', sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minarea: +$('minarea').value, minh: +$('minh').value,
+    st: sx.steps.slice(), pauses: sx.pauses.slice(), rawN: sx.rawN, rawIdx: sx.rawIdx.slice(), rawUpN: old?.rawUpN || 0, rev: sx.rev, synced: false };
+  await dbPut('sessions', r); await dbPut('curves', { id: sx.id, cv: sx.cv });
+  const keys = (await dbAll('curves')).map(c => c.id).sort((a, b) => b - a);          // nur die letzten 30 Kurven behalten
+  for (const k of keys.slice(30)) await dbDel('curves', k);
+  if (final) { await pruneRaw(); syncAll(); }
+}
+async function pruneRaw() {                                  // Rohbilder nur für die letzten N Einheiten behalten
+  const N = +$('detailn').value; let all = []; try { all = (await dbAll('sessions')).sort((a, b) => b.id - a.id); } catch { return; }
+  let kept = 0;
+  for (const r of all) {
+    if (!r.rawN) continue; kept++;
+    if (kept > N) { for (let n = 0; n < r.rawN; n++) await dbDel('raw', r.id + '_' + n).catch(() => {}); r.rawN = 0; r.rawIdx = []; await dbPut('sessions', r); }
+  }
 }
 addEventListener('visibilitychange', () => { if (document.hidden && sess) saveSession(true); });
 
-// ----- Anzeige des Tagebuchs
+// ===================== Tagebuch-Ansicht =====================
 const fmtDur = ms => { const s = Math.round(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 const fmtDate = iso => { const d = new Date(iso); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
-let curDiary = null;
-async function openDiary() {
-  $('ddetail').hidden = true; $('dlist').hidden = false; $('diary').showModal();
-  const list = $('dlist'); list.textContent = '';
-  let all = []; try { all = (await dbAll('sessions')).sort((a, b) => b.id - a.id); } catch {}
-  if (!all.length) { list.innerHTML = '<small>Noch keine Einheit gespeichert. Sie erscheint hier nach „Stopp“.</small>'; return; }
-  for (const r of all) {
-    const b = document.createElement('button'); b.className = 'mi';
+const dmsg = t => { $('dmsg').textContent = t; };
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rawAvail = r => (r.local && r.rawN > 0) || (r.cloud && r.rawCloudN > 0);
+let dsessions = [], dcur = null, dcv = null, dT0 = 0, dloadId = 0;
+async function loadDiary() {
+  const map = new Map();
+  try { for (const r of await dbAll('sessions')) map.set(r.id, { ...r, local: true }); } catch {}
+  if (fbUser) {
+    try {
+      const f = await loadFB(), { collection, getDocs } = f.fs;
+      const snap = await getDocs(collection(f.db, 'users', fbUser.uid, 'sessions'));
+      for (const d of snap.docs) { const m = d.data(), e = map.get(m.id);
+        if (e) { e.cloud = true; e.rawCloudN = m.rawChunks || 0; if (!e.hasCurve) e.hasCurve = m.hasCurve; }
+        else map.set(m.id, { ...m, cloud: true, rawCloudN: m.rawChunks || 0, rawN: m.rawChunks || 0, rawIdx: m.rawIdx || [] }); }
+      dmsg('');
+    } catch (e) { dmsg('Online-Laden fehlgeschlagen (' + (e.code || e.message) + '), angemeldet als ' + fbUser.email + '. Bei "permission-denied" stimmt die Regel in Firebase nicht zu dieser Adresse.'); }
+  } else dmsg('Nicht angemeldet: nur Einheiten dieses Geräts. Im Menü kannst du dich mit Google anmelden.');
+  dsessions = [...map.values()].sort((a, b) => b.id - a.id); renderDList();
+  if (dcur) { const again = dsessions.find(x => x.id === dcur.id); if (!again) { dcur = null; $('ddetail').hidden = true; } }
+}
+function renderDList() {
+  const L = $('dlist'); L.textContent = '';
+  if (!dsessions.length) { L.innerHTML = '<small>Noch keine Einheit gespeichert. Sie erscheint hier nach „Stopp“.</small>'; return; }
+  for (const r of dsessions) {
+    const b = document.createElement('button'); b.className = 'mi'; b.dataset.id = r.id; if (dcur && dcur.id === r.id) b.classList.add('sel');
     const t1 = document.createElement('b'); t1.textContent = r.steps + ' Schritte · ' + fmtDur(r.dur) + ' · Ø ' + r.avg + '/min';
-    const t2 = document.createElement('small'); t2.textContent = fmtDate(r.date) + (r.prof ? ' · ' + r.prof : '') + (r.synced ? ' · ☁ ✓' : '');
-    b.append(t1, t2); b.onclick = () => showDiary(r); list.appendChild(b);
+    const t2 = document.createElement('small'); t2.style.textAlign = 'left';
+    t2.textContent = fmtDate(r.date) + (r.prof ? ' · ' + r.prof : '') + (r.local ? ' · 📱' : '') + (r.cloud ? ' · ☁' : '') + (rawAvail(r) ? ' · 🎞' : '');
+    b.append(t1, t2); b.onclick = () => dselect(r); L.appendChild(b);
   }
 }
-const doubles = st => { let n = 0; for (let i = 1; i < st.length; i++) if (st[i] - st[i - 1] < 150) n++; return n; };
-function showDiary(r) {
-  curDiary = r; $('dlist').hidden = true; $('ddetail').hidden = false;
-  $('dtitle').textContent = fmtDate(r.date) + (r.prof ? ' · ' + r.prof : '');
-  $('dstats').textContent = r.steps + ' Schritte · ' + fmtDur(r.dur) + ' aktive Zeit · Ø ' + r.avg + ' Schritte/min';
-  const d = doubles(r.st);
-  $('dnote').textContent = 'Schritte im Abstand unter 0,15 s (möglicherweise doppelt gezählt): ' + d + '. Balken: Schritte pro Minute.';
-  const cv = $('dcanvas'), W = cv.width = cv.clientWidth * 2, H = cv.height = 300, c = cv.getContext('2d');
-  const total = r.st.length ? r.st[r.st.length - 1] : 0, nb = Math.max(1, Math.ceil(total / 60000)), bins = new Array(nb).fill(0);
-  for (const t of r.st) bins[Math.min(nb - 1, Math.floor(t / 60000))]++;
-  const mx = Math.max(10, ...bins), bw = W / nb;
-  c.clearRect(0, 0, W, H); c.fillStyle = '#2563eb';
-  bins.forEach((v, i) => { const hh = (H - 30) * v / mx; c.fillRect(i * bw + 2, H - 20 - hh, Math.max(1, bw - 4), hh); });
-  c.fillStyle = getComputedStyle(document.body).color; c.font = '22px system-ui'; c.fillText('max ' + mx + '/min', 6, 22);
-  c.fillText(nb + ' min', W - 80, H - 2);
+const ddoubles = st => { const o = []; for (let i = 1; i < st.length; i++) if (st[i] - st[i - 1] < 150) o.push(i); return o; };
+async function loadCurveFor(r) {
+  try { const c = await dbGet('curves', r.id); if (c) return c.cv; } catch {}
+  if (r.cloud && r.hasCurve && fbUser) {
+    const f = await loadFB(), snap = await f.fs.getDocs(f.fs.collection(f.db, 'users', fbUser.uid, 'sessions', String(r.id), 'curve'));
+    const ch = snap.docs.map(d => d.data()).sort((a, b) => a.k - b.k), cv = { T: [], D: [], R: [], A: [], H: [], G: [] };
+    for (const c of ch) for (const k in cv) cv[k].push(...c[k]);
+    return cv;
+  }
+  return null;
 }
-$('dback').onclick = () => openDiary();
+async function dselect(r) {
+  dcur = r; dcv = null; const my = ++dloadId;
+  for (const b of $('dlist').children) b.classList.toggle('sel', b.dataset.id == r.id);
+  $('ddetail').hidden = false; $('v-diary').classList.add('det');
+  $('dtitle').textContent = fmtDate(r.date) + (r.prof ? ' · ' + r.prof : '');
+  dmsg('Lade Kurve …');
+  try { dcv = await loadCurveFor(r); } catch (e) { dmsg('Kurve konnte nicht geladen werden: ' + (e.code || e.message)); }
+  if (my !== dloadId) return;
+  if (dcv) dmsg(''); else if (!$('dmsg').textContent) dmsg('Zu dieser Einheit gibt es keine Kurve mehr (nur die letzten 30 Einheiten behalten sie).');
+  const d = ddoubles(r.st); let closed = 0; if (dcv) for (const g of dcv.G) if (!g) closed += 100;
+  const S = $('dstats'); S.textContent = '';
+  for (const [v, l] of [[r.steps, 'Schritte'], [fmtDur(r.dur), 'aktive Zeit'], ['Ø ' + r.avg, 'Schritte/min'], [d.length, 'Doppelverdacht'], [r.prof || '–', 'Raumprofil'], ['E ' + r.sens + ' · Z ' + (r.zone || []).join('/'), 'Einstellung'], [dcv ? fmtDur(closed) : '–', 'Filter gesperrt']]) {
+    const x = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = v; s.textContent = l; x.append(b, s); S.appendChild(x);
+  }
+  const U = $('dsus'); U.textContent = '';
+  if (!d.length) U.innerHTML = '<small style="text-align:left;margin:0">Keine Doppelverdachtsstellen.</small>';
+  d.forEach(i => { const b = document.createElement('button'); b.textContent = fmtDur(r.st[i]) + ' (' + (r.st[i] - r.st[i - 1]) + ' ms)'; b.onclick = () => dsetWin(r.st[i] - dwinMs() / 2); U.appendChild(b); });
+  $('ddetailb').disabled = !rawAvail(r);
+  $('ddetailnote').textContent = rawAvail(r) ? 'Rechnet den 60-Sekunden-Ausschnitt ab dem Anfang des Zoom-Fensters mit den Originalbildern neu, Regler ändern ist möglich.' : 'Für diese Einheit gibt es keine Detailaufnahme (nur die letzten Einheiten behalten sie, siehe Einstellungen).';
+  dsetWin(0);
+}
+$('dbackl').onclick = () => $('v-diary').classList.remove('det');
+const dwinMs = () => +$('dwin').value * 1000;
+function dTotal() { if (!dcur) return 1000; const a = dcv && dcv.T.length ? dcv.T[dcv.T.length - 1] : 0, b = dcur.st.length ? dcur.st[dcur.st.length - 1] : 0; return Math.max(a, b, 1000); }
+function dsetWin(t) { const mx = Math.max(0, dTotal() - dwinMs()); dT0 = Math.max(0, Math.min(mx, t)); $('dpos').value = mx ? Math.round(dT0 / mx * 1000) : 0; ddraw(); }
+$('dpos').oninput = () => { const mx = Math.max(0, dTotal() - dwinMs()); dT0 = $('dpos').value / 1000 * mx; ddraw(); };
+$('dwin').onchange = () => dsetWin(dT0);
+$('dprev').onclick = () => dsetWin(dT0 - dwinMs() * .8); $('dnext').onclick = () => dsetWin(dT0 + dwinMs() * .8);
+$('dov').onclick = e => { const r = e.target.getBoundingClientRect(); dsetWin((e.clientX - r.left) / r.width * dTotal() - dwinMs() / 2); };
+const dfit = c => { const dpr = devicePixelRatio || 1, w = c.clientWidth, h = +c.dataset.h; c.style.height = h + 'px'; c.width = w * dpr; c.height = h * dpr; const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h]; };
+function ddraw() {
+  if (!dcur || $('v-diary').hidden || $('ddetail').hidden) return;
+  const T = dTotal(), st = dcur.st, cv = dcv, fg = cssv('--fg'), mut = cssv('--muted'), line = '#9ca3af55';
+  { const [g, W, H] = dfit($('dov')); g.clearRect(0, 0, W, H);
+    const BIN = 30000, nb = Math.max(1, Math.ceil(T / BIN)), bins = new Array(nb).fill(0), db = new Array(nb).fill(0);
+    st.forEach((t, i) => { const k = Math.min(nb - 1, Math.floor(t / BIN)); bins[k]++; if (i && st[i] - st[i - 1] < 150) db[k]++; });
+    const mx = Math.max(10, ...bins), bw = W / nb, top = 16, bot = H - 14;
+    if (cv) { g.fillStyle = 'rgba(156,163,175,.35)'; let on = null; for (let i = 0; i <= cv.G.length; i++) { const cl = i < cv.G.length && !cv.G[i]; if (cl && on === null) on = cv.T[i]; if (!cl && on !== null) { const t2 = cv.T[Math.min(i, cv.T.length - 1)]; g.fillRect(on / T * W, top, Math.max(1, (t2 - on) / T * W), bot - top); on = null; } } }
+    bins.forEach((v, k) => { const h = (bot - top) * v / mx; g.fillStyle = '#2563eb'; g.fillRect(k * bw + 1, bot - h, Math.max(1, bw - 2), h); if (db[k]) { g.fillStyle = '#dc2626'; g.fillRect(k * bw + 1, bot - (bot - top) * db[k] / mx, Math.max(1, bw - 2), (bot - top) * db[k] / mx); } });
+    g.fillStyle = mut; g.font = '11px system-ui'; g.fillText('max ' + mx + ' pro 30 s', 4, 11); g.fillText(fmtDur(T), W - 38, H - 2);
+    g.strokeStyle = fg; g.lineWidth = 2; g.strokeRect(dT0 / T * W, 0, Math.max(3, dwinMs() / T * W), H); }
+  { const [g, W, H] = dfit($('dzoom')); g.clearRect(0, 0, W, H);
+    const a = dT0, b = dT0 + dwinMs(), X = t => (t - a) / (b - a) * W, curveH = H - 92, mid = curveH / 2 + 8;
+    g.fillStyle = mut; g.font = '11px system-ui'; g.strokeStyle = line; g.lineWidth = 1;
+    const step = dwinMs() <= 10000 ? 1000 : dwinMs() <= 20000 ? 2000 : dwinMs() <= 40000 ? 5000 : 10000;
+    for (let t = Math.ceil(a / step) * step; t < b; t += step) { g.beginPath(); g.moveTo(X(t), 14); g.lineTo(X(t), H - 70); g.stroke(); g.fillText(fmtDur(t), X(t) + 3, 12); }
+    if (cv && cv.T.length) {
+      let vmax = 8; for (let i = 0; i < cv.T.length; i++) if (cv.T[i] >= a && cv.T[i] <= b) vmax = Math.max(vmax, Math.abs(cv.D[i]) / 10, cv.R[i] / 10);
+      const Y = v => mid - v / vmax * (curveH / 2 - 8);
+      g.fillStyle = 'rgba(156,163,175,.35)'; for (let i = 0; i < cv.T.length; i++) if (!cv.G[i] && cv.T[i] >= a - 100 && cv.T[i] <= b) g.fillRect(X(cv.T[i]), 14, Math.max(1, 100 / (b - a) * W), H - 84);
+      g.strokeStyle = line; g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(W, Y(0)); g.stroke();
+      g.strokeStyle = '#dc2626'; g.setLineDash([4, 4]); for (const sg of [1, -1]) { g.beginPath(); let f = true; for (let i = 0; i < cv.T.length; i++) { if (cv.T[i] < a - 200 || cv.T[i] > b + 200) continue; const x = X(cv.T[i]), y = Y(sg * cv.R[i] / 10); f ? g.moveTo(x, y) : g.lineTo(x, y); f = false; } g.stroke(); } g.setLineDash([]);
+      g.strokeStyle = '#2563eb'; g.lineWidth = 1.8; g.beginPath(); let f = true; for (let i = 0; i < cv.T.length; i++) { if (cv.T[i] < a - 200 || cv.T[i] > b + 200) continue; const x = X(cv.T[i]), y = Y(cv.D[i] / 10); f ? g.moveTo(x, y) : g.lineTo(x, y); f = false; } g.stroke();
+      const by = H - 66, bh = 40; g.lineWidth = 1.2;
+      for (const [arr, col, mxv] of [[cv.A, '#6b7280', 50], [cv.H, '#d97706', 100]]) { g.strokeStyle = col; g.beginPath(); let f2 = true; for (let i = 0; i < cv.T.length; i++) { if (cv.T[i] < a - 200 || cv.T[i] > b + 200) continue; const x = X(cv.T[i]), y = by + bh - Math.min(1, arr[i] / mxv) * bh; f2 ? g.moveTo(x, y) : g.lineTo(x, y); f2 = false; } g.stroke(); }
+      g.strokeStyle = line; g.strokeRect(0, by, W, bh);
+      const ym = by + bh - dcur.minh / 100 * bh; g.strokeStyle = '#d97706'; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(0, ym); g.lineTo(W, ym); g.stroke(); g.setLineDash([]);
+    } else { g.fillStyle = mut; g.fillText('Keine Kurvendaten für diese Einheit.', 10, 40); }
+    st.forEach((t, i) => { if (t < a || t > b) return; const bad = (i && t - st[i - 1] < 150) || (i < st.length - 1 && st[i + 1] - t < 150); g.strokeStyle = bad ? '#d97706' : '#16a34a'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(t), H - 20); g.lineTo(X(t), H - 2); g.stroke(); });
+    g.fillStyle = mut; g.fillText('Schritte', 4, H - 24);
+  }
+}
+addEventListener('resize', ddraw);
 $('dexport').onclick = async () => {
-  const r = curDiary; if (!r) return; const cu = await dbGet('curves', r.id).catch(() => null);
-  const blob = new Blob([JSON.stringify({ type: 'einheit', ...r, cv: cu?.cv || null })], { type: 'application/json' });
+  const r = dcur; if (!r) return; const cu = dcv || await loadCurveFor(r).catch(() => null);
+  const { local, cloud, rawCloudN, ...meta } = r;
+  const blob = new Blob([JSON.stringify({ type: 'einheit', ...meta, cv: cu || null })], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'einheit-' + r.date.slice(0, 16).replace(/[:T]/g, '-') + '.json'; a.click();
 };
 $('ddel').onclick = async () => {
-  const r = curDiary; if (!r || !confirm('Diese Einheit löschen?' + (fbUser ? ' (auch online)' : ''))) return;
-  try { await dbDel('sessions', r.id); await dbDel('curves', r.id); } catch {}
-  if (fbUser) cloudDelete(r).catch(() => {});
-  openDiary();
+  const r = dcur; if (!r || !confirm('Diese Einheit löschen?' + (r.cloud ? ' (auch online)' : ''))) return;
+  try { await dbDel('sessions', r.id); await dbDel('curves', r.id); for (let n = 0; n < (r.rawN || 0); n++) await dbDel('raw', r.id + '_' + n); } catch {}
+  if (r.cloud && fbUser) await cloudDelete(r).catch(e => dmsg('Online-Löschen fehlgeschlagen: ' + (e.code || e.message)));
+  dcur = null; $('ddetail').hidden = true; $('v-diary').classList.remove('det'); loadDiary();
 };
 
-// ----- Google-Anmeldung und Synchronisierung (Firebase)
+// ----- Rohbilder eines Zeitfensters holen (lokal, sonst online)
+async function loadRawWindow(r, a, b) {
+  const ns = []; (r.rawIdx || []).forEach((q, n) => { if (q[1] >= a && q[0] <= b) ns.push(n); });
+  const parts = [];
+  for (const n of ns) {
+    let bytes = null;
+    if (r.local) { const c = await dbGet('raw', r.id + '_' + n).catch(() => null); if (c) bytes = c.bytes; }
+    if (!bytes && r.cloud && fbUser && n < (r.rawCloudN || 0)) {
+      const f = await loadFB(), sn = await f.fs.getDoc(f.fs.doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id), 'raw', String(n))), dd = sn.data();
+      if (dd) bytes = unb64(dd.b);
+    }
+    if (bytes) parts.push(await decodeChunk(bytes));
+  }
+  if (!parts.length) return null;
+  const T = parts.flatMap(p => p.T), F = new Uint8Array(parts.reduce((s, p) => s + p.F.length, 0)); let o = 0; for (const p of parts) { F.set(p.F, o); o += p.F.length; }
+  return { T, F };
+}
+$('ddetailb').onclick = async () => {
+  const r = dcur; if (!r) return; const from = Math.max(0, Math.round(dT0)), len = 60000;
+  go('test'); $('tmsg').textContent = 'Lade Rohbilder …';
+  try {
+    const seg = await loadRawWindow(r, from - 4000, from + len);
+    if (!seg) { $('tmsg').textContent = 'Für diese Stelle gibt es keine Rohbilder.'; return; }
+    const off = seg.T[0], end = seg.T[seg.T.length - 1];
+    await tReady;
+    $('tframe').contentWindow.postMessage({ type: 'session', meta: { version: 30, sens: r.sens, zone: r.zone, minarea: r.minarea, minh: r.minh },
+      T: seg.T.map(t => t - off), F: seg.F.buffer, off, st: r.st.filter(t => t >= off && t <= end).map(t => t - off), pauses: (r.pauses || []).filter(t => t >= off && t <= end).map(t => t - off) }, '*', [seg.F.buffer]);
+    $('tmsg').textContent = 'Detailanalyse: Rohbilder ab ' + fmtDur(off) + ' (' + seg.T.length + ' Bilder). Die ersten Sekunden dienen nur dem Einschwingen.';
+  } catch (e) { $('tmsg').textContent = 'Rohbilder konnten nicht geladen werden: ' + (e.code || e.message); }
+};
+let tReady = null;
+function initTest() {
+  if (tReady) return;
+  tReady = new Promise(res => { $('tframe').onload = () => res(); });
+  $('tframe').src = 'analyse.html?embed=1';
+  $('tmsg').textContent = 'Testaufnahme (.json) oder Video wählen, oder im Tagebuch eine Einheit öffnen und „Detailanalyse“ tippen.';
+}
+
+// ===================== Google-Anmeldung und Synchronisierung (Firebase) =====================
 const FB_CFG = { apiKey: 'AIzaSyDE8Iqn6IHOyL1cVny1q8NfVoyYl0QjKlk', authDomain: 'tippel-zaehler.firebaseapp.com', projectId: 'tippel-zaehler',
   storageBucket: 'tippel-zaehler.firebasestorage.app', messagingSenderId: '123501255714', appId: '1:123501255714:web:013ce5862a6ebda56afe7b' };
 const FBV = '10.14.1';
@@ -733,12 +946,12 @@ function loadFB() {
     const base = 'https://www.gstatic.com/firebasejs/' + FBV + '/';
     const [a, au, fs] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
     const app = a.initializeApp(FB_CFG); const auth = au.getAuth(app);
-    au.onAuthStateChanged(auth, u => { fbUser = u; acctUI(); if (u) { try { localStorage.setItem('tippelLogin', '1'); } catch {} syncAll(); } });
+    au.onAuthStateChanged(auth, u => { fbUser = u; acctUI(); if (u) { try { localStorage.setItem('tippelLogin', '1'); } catch {} syncAll(); } if (curView === 'diary') loadDiary(); });
     return { au, fs, auth, db: fs.getFirestore(app) };
   })().catch(e => { fb = null; throw e; });
 }
 function acctUI() {
-  $('acct').textContent = fbUser ? 'Angemeldet: ' + fbUser.email : 'Nicht angemeldet – Einheiten bleiben nur auf diesem Handy.';
+  $('acct').textContent = fbUser ? 'Angemeldet: ' + fbUser.email : 'Nicht angemeldet – Einheiten bleiben nur auf diesem Gerät.';
   $('login').textContent = fbUser ? 'Abmelden' : 'Mit Google anmelden';
   $('syncnow').hidden = !fbUser;
 }
@@ -750,37 +963,62 @@ $('login').onclick = async () => {
   } catch (e) { msg('Anmeldung fehlgeschlagen: ' + (e.code || e.message)); }
 };
 $('syncnow').onclick = () => syncAll(true);
-try { if (localStorage.getItem('tippelLogin')) loadFB().catch(() => {}); } catch {}   // angemeldet bleiben
+try { if (localStorage.getItem('tippelLogin') || location.hash) loadFB().catch(() => {}); } catch {}   // angemeldet bleiben
 
+const rawCloudOk = () => $('detailcloud').checked && navigator.connection?.type !== 'cellular';
 async function uploadSession(f, r, cu) {
   const { doc, setDoc } = f.fs, uid = fbUser.uid, CH = 1500, cv = cu?.cv, n = cv ? cv.T.length : 0, chunks = Math.ceil(n / CH);
   const { synced, ...meta } = r; meta.chunks = chunks; meta.hasCurve = !!cv; meta.uploaded = Date.now();
+  meta.rawChunks = r.rawUpN || 0; meta.rawIdx = (r.rawIdx || []).slice(0, r.rawUpN || 0); delete meta.rawN; delete meta.rawUpN;
   for (let k = 0; k < chunks; k++) {
     const o = { k }; for (const key of ['T', 'D', 'R', 'A', 'H', 'G']) o[key] = cv[key].slice(k * CH, (k + 1) * CH);
     await setDoc(doc(f.db, 'users', uid, 'sessions', String(r.id), 'curve', String(k)), o);
   }
   await setDoc(doc(f.db, 'users', uid, 'sessions', String(r.id)), meta);      // Meta zuletzt: erscheint erst, wenn alles da ist
 }
+async function uploadRaw(f, r) {
+  const { doc, setDoc } = f.fs; let cur = r, up = 0;
+  for (let n = r.rawUpN || 0; n < r.rawN; n++) {
+    const c = await dbGet('raw', r.id + '_' + n).catch(() => null); if (!c) break;
+    await setDoc(doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id), 'raw', String(n)), { n, b: b64(c.bytes) });
+    cur = await dbGet('sessions', r.id); cur.rawUpN = n + 1; await dbPut('sessions', cur); up++;
+  }
+  if (up) await setDoc(doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id)), { rawChunks: cur.rawUpN, rawIdx: cur.rawIdx.slice(0, cur.rawUpN) }, { merge: true });
+  return up;
+}
+async function cloudPruneRaw(f, r) {
+  const { doc, deleteDoc, setDoc } = f.fs;
+  for (let n = 0; n < r.rawUpN; n++) await deleteDoc(doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id), 'raw', String(n))).catch(() => {});
+  const cur = await dbGet('sessions', r.id); cur.rawUpN = 0; await dbPut('sessions', cur);
+  await setDoc(doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id)), { rawChunks: 0, rawIdx: [] }, { merge: true });
+}
 async function cloudDelete(r) {
-  const f = await loadFB(), { doc, deleteDoc } = f.fs;
-  for (let k = 0; k < 400; k++) { try { await deleteDoc(doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id), 'curve', String(k))); } catch { break; } if (k >= (r.chunks ?? 40)) break; }
-  await deleteDoc(doc(f.db, 'users', fbUser.uid, 'sessions', String(r.id)));
+  const f = await loadFB(), { doc, deleteDoc, getDoc } = f.fs, base = ['users', fbUser.uid, 'sessions', String(r.id)];
+  const m = (await getDoc(doc(f.db, ...base))).data() || {};
+  for (let k = 0; k < (m.chunks || 0); k++) await deleteDoc(doc(f.db, ...base, 'curve', String(k))).catch(() => {});
+  for (let k = 0; k < (m.rawChunks || 0); k++) await deleteDoc(doc(f.db, ...base, 'raw', String(k))).catch(() => {});
+  await deleteDoc(doc(f.db, ...base));
 }
 async function syncAll(manual) {
   if (syncing || !fbUser) return;
   if (!navigator.onLine) { if (manual) msg('Kein Internet.'); return; }
   syncing = true;
   try {
-    const f = await loadFB(); const all = (await dbAll('sessions')).filter(r => !r.synced); let n = 0;
-    for (const r of all) {
-      const cu = await dbGet('curves', r.id).catch(() => null);
-      await uploadSession(f, r, cu);
-      const now = await dbGet('sessions', r.id);
-      if (now && now.rev === r.rev) { now.synced = true; await dbPut('sessions', now); }
-      n++;
+    const f = await loadFB(), all = await dbAll('sessions'); let n = 0, nr = 0;
+    for (const r0 of all) {
+      if (!r0.synced) {
+        const cu = await dbGet('curves', r0.id).catch(() => null);
+        await uploadSession(f, r0, cu);
+        const now = await dbGet('sessions', r0.id);
+        if (now && now.rev === r0.rev) { now.synced = true; await dbPut('sessions', now); }
+        n++;
+      }
+      const r = await dbGet('sessions', r0.id);
+      if (r.rawN > (r.rawUpN || 0) && rawCloudOk()) nr += await uploadRaw(f, r);
+      else if (!r.rawN && r.rawUpN > 0) await cloudPruneRaw(f, r);
     }
-    if (n || manual) msg(n ? n + ' Einheit(en) hochgeladen ✓' : 'Alles synchron ✓');
-  } catch (e) { msg('Sync-Fehler: ' + (e.code || e.message)); }
+    if (n || nr || manual) msg(n || nr ? n + ' Einheit(en)' + (nr ? ' und ' + nr + ' Rohbild-Blöcke' : '') + ' hochgeladen ✓' : 'Alles synchron ✓');
+  } catch (e) { msg('Sync-Fehler: ' + (e.code || e.message) + (fbUser ? ' (angemeldet als ' + fbUser.email + ')' : '')); }
   finally { syncing = false; }
 }
 
@@ -795,6 +1033,7 @@ $('start').onclick = async () => {
     running = true; tick = null; aligned = false; goodSince = badSince = null; lo = okSince = null; fast = false;
     block(); motion.reset(); goAt = performance.now() + $('delay').value * 1000; goneAt = 0;
     $('infolbl').textContent = 'Schritte/min'; if (ENGINE === 'motion' && !sess) sess = newSession(performance.now());
+    if (sess) sess.pauses.push(Math.round(performance.now() - sess.t0));
     $('start').textContent = 'Stopp'; loop();
   } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
 };
@@ -820,6 +1059,7 @@ if (ENGINE !== 'pose') { $('start').disabled = false; $('start').textContent = '
   landmarker = await make('GPU').catch(() => make('CPU'));
   $('start').disabled = false; $('start').textContent = 'Start';
 } catch (e) { $('start').textContent = 'Laden fehlgeschlagen'; $('phase').textContent = e.message; }
+show(location.hash.slice(1) || 'counter');
 </script>
 </body>
 </html>
