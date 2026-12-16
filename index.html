@@ -43,7 +43,8 @@
   .view-camera #start{background:var(--accent);color:#fff}
   footer{display:flex;gap:12px}
   #start{flex:2;background:var(--accent);color:#fff;font-size:1.4rem;padding:18px}
-  #reset{flex:1}
+  #stopb{flex:1}
+  #discard{flex:0 0 auto;padding:18px 16px}
   dialog{border:0;border-radius:20px;background:var(--card);color:var(--fg);width:min(92vw,440px);max-height:90dvh;padding:20px;text-align:left}
   dialog::backdrop{background:#0008}
   dialog label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
@@ -110,7 +111,7 @@
     </div>
     <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
   </main>
-  <footer><button id="start" disabled>Lade …</button><button id="reset">Zurück&shy;setzen</button></footer>
+  <footer><button id="start" disabled>Lade …</button><button id="stopb">Stopp</button><button id="discard" aria-label="Verwerfen" title="Einheit verwerfen">🗑</button></footer>
 </div>
 <section id="v-diary" class="sec" hidden>
   <div class="sh"><button class="goc">‹ Zähler</button><strong>Trainingstagebuch</strong><button class="menub" aria-label="Menü">☰</button></div>
@@ -182,7 +183,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 30 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 31 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -501,7 +502,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 30, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 31, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -758,9 +759,9 @@ async function doSave(final, sx) {
   if (!sx.steps.length) { if (final) for (let n = 0; n < sx.rawN; n++) dbDel('raw', sx.id + '_' + n).catch(() => {}); return; }
   sx.rev++;
   const dur = elapsed, n = sx.steps.length, old = await dbGet('sessions', sx.id).catch(() => null);
-  const r = { id: sx.id, v: 30, date: new Date(sx.id).toISOString(), dur, steps: n, avg: dur > 0 ? Math.round(n / (dur / 60000)) : 0,
+  const r = { id: sx.id, v: 31, date: new Date(sx.id).toISOString(), dur, steps: n, avg: dur > 0 ? Math.round(n / (dur / 60000)) : 0,
     prof: prefs.prof || '', sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minarea: +$('minarea').value, minh: +$('minh').value,
-    st: sx.steps.slice(), pauses: sx.pauses.slice(), rawN: sx.rawN, rawIdx: sx.rawIdx.slice(), rawUpN: old?.rawUpN || 0, rev: sx.rev, synced: false };
+    st: sx.steps.slice(), pauses: sx.pauses.slice(), rawN: sx.rawN, rawIdx: sx.rawIdx.slice(), rawUpN: old?.rawUpN || 0, rev: sx.rev, synced: false, open: !final };
   await dbPut('sessions', r); await dbPut('curves', { id: sx.id, cv: sx.cv });
   const keys = (await dbAll('curves')).map(c => c.id).sort((a, b) => b - a);          // nur die letzten 30 Kurven behalten
   for (const k of keys.slice(30)) await dbDel('curves', k);
@@ -774,7 +775,7 @@ async function pruneRaw() {                                  // Rohbilder nur f�
     if (kept > N) { for (let n = 0; n < r.rawN; n++) await dbDel('raw', r.id + '_' + n).catch(() => {}); r.rawN = 0; r.rawIdx = []; await dbPut('sessions', r); }
   }
 }
-addEventListener('visibilitychange', () => { if (document.hidden && sess) saveSession(true); });
+addEventListener('visibilitychange', () => { if (document.hidden && sess) saveSession(false); });
 
 // ===================== Tagebuch-Ansicht =====================
 const fmtDur = ms => { const s = Math.round(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
@@ -806,7 +807,7 @@ function renderDList() {
     const b = document.createElement('button'); b.className = 'mi'; b.dataset.id = r.id; if (dcur && dcur.id === r.id) b.classList.add('sel');
     const t1 = document.createElement('b'); t1.textContent = r.steps + ' Schritte · ' + fmtDur(r.dur) + ' · Ø ' + r.avg + '/min';
     const t2 = document.createElement('small'); t2.style.textAlign = 'left';
-    t2.textContent = fmtDate(r.date) + (r.prof ? ' · ' + r.prof : '') + (r.local ? ' · 📱' : '') + (r.cloud ? ' · ☁' : '') + (rawAvail(r) ? ' · 🎞' : '');
+    t2.textContent = fmtDate(r.date) + (r.open ? ' · ⏸ nicht beendet' : '') + (r.prof ? ' · ' + r.prof : '') + (r.local ? ' · 📱' : '') + (r.cloud ? ' · ☁' : '') + (rawAvail(r) ? ' · 🎞' : '');
     b.append(t1, t2); b.onclick = () => dselect(r); L.appendChild(b);
   }
 }
@@ -839,7 +840,9 @@ async function dselect(r) {
   if (!d.length) U.innerHTML = '<small style="text-align:left;margin:0">Keine Doppelverdachtsstellen.</small>';
   d.forEach(i => { const b = document.createElement('button'); b.textContent = fmtDur(r.st[i]) + ' (' + (r.st[i] - r.st[i - 1]) + ' ms)'; b.onclick = () => dsetWin(r.st[i] - dwinMs() / 2); U.appendChild(b); });
   $('ddetailb').disabled = !rawAvail(r);
-  $('ddetailnote').textContent = rawAvail(r) ? 'Rechnet den 60-Sekunden-Ausschnitt ab dem Anfang des Zoom-Fensters mit den Originalbildern neu, Regler ändern ist möglich.' : 'Für diese Einheit gibt es keine Detailaufnahme (nur die letzten Einheiten behalten sie, siehe Einstellungen).';
+  $('ddetailnote').textContent = rawAvail(r) ? 'Rechnet den 60-Sekunden-Ausschnitt ab dem Anfang des Zoom-Fensters mit den Originalbildern neu, Regler ändern ist möglich.'
+    : (!r.v || r.v < 31 ? 'Diese Einheit wurde mit einer älteren App-Version aufgenommen (Version ' + (r.v || '?') + '), damals gab es noch keine Detailaufnahmen. Gilt ab neuen Einheiten.'
+    : 'Für diese Einheit sind keine Rohbilder mehr da: Entweder waren Detailaufnahmen aus, oder sie wurden gelöscht, weil nur die letzten Einheiten sie behalten (Einstellungen).');
   dsetWin(0);
 }
 $('dbackl').onclick = () => $('v-diary').classList.remove('det');
@@ -884,6 +887,7 @@ function ddraw() {
   }
 }
 addEventListener('resize', ddraw);
+(async () => { try { for (const r of await dbAll('sessions')) if (r.open) { r.open = false; r.rev = (r.rev || 0) + 1; r.synced = false; await dbPut('sessions', r); } await pruneRaw(); } catch {} })();   // unterbrochene Einheiten abschließen
 $('dexport').onclick = async () => {
   const r = dcur; if (!r) return; const cu = dcv || await loadCurveFor(r).catch(() => null);
   const { local, cloud, rawCloudN, ...meta } = r;
@@ -922,7 +926,7 @@ $('ddetailb').onclick = async () => {
     if (!seg) { $('tmsg').textContent = 'Für diese Stelle gibt es keine Rohbilder.'; return; }
     const off = seg.T[0], end = seg.T[seg.T.length - 1];
     await tReady;
-    $('tframe').contentWindow.postMessage({ type: 'session', meta: { version: 30, sens: r.sens, zone: r.zone, minarea: r.minarea, minh: r.minh },
+    $('tframe').contentWindow.postMessage({ type: 'session', meta: { version: 31, sens: r.sens, zone: r.zone, minarea: r.minarea, minh: r.minh },
       T: seg.T.map(t => t - off), F: seg.F.buffer, off, st: r.st.filter(t => t >= off && t <= end).map(t => t - off), pauses: (r.pauses || []).filter(t => t >= off && t <= end).map(t => t - off) }, '*', [seg.F.buffer]);
     $('tmsg').textContent = 'Detailanalyse: Rohbilder ab ' + fmtDur(off) + ' (' + seg.T.length + ' Bilder). Die ersten Sekunden dienen nur dem Einschwingen.';
   } catch (e) { $('tmsg').textContent = 'Rohbilder konnten nicht geladen werden: ' + (e.code || e.message); }
@@ -1006,6 +1010,7 @@ async function syncAll(manual) {
   try {
     const f = await loadFB(), all = await dbAll('sessions'); let n = 0, nr = 0;
     for (const r0 of all) {
+      if (r0.open) continue;                                   // noch nicht beendete Einheit: erst nach „Stopp“ hochladen
       if (!r0.synced) {
         const cu = await dbGet('curves', r0.id).catch(() => null);
         await uploadSession(f, r0, cu);
@@ -1023,7 +1028,8 @@ async function syncAll(manual) {
 }
 
 $('start').onclick = async () => {
-  if (running) { running = false; stopInfo(); saveSession(true); rec?.media?.stop(); rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = 'Start'; $('phase').textContent = 'Pause'; $('stage').className = ''; document.body.classList.remove('fast'); return; }
+  if (running) { running = false; stopInfo(); saveSession(false); rec?.media?.stop(); rec = null; $('rec').textContent = 'Testaufnahme (20 s)'; video.srcObject.getTracks().forEach(x => x.stop()); $('start').textContent = count > 0 ? 'Weiter' : 'Start'; $('phase').textContent = 'Pause'; $('stage').className = ''; document.body.classList.remove('fast'); return; }
+  if (finished) { resetCounter(); finished = false; }
   try {
     audio ||= new AudioContext(); await audio.resume();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480, frameRate: { ideal: 30 } } });
@@ -1034,7 +1040,7 @@ $('start').onclick = async () => {
     block(); motion.reset(); goAt = performance.now() + $('delay').value * 1000; goneAt = 0;
     $('infolbl').textContent = 'Schritte/min'; if (ENGINE === 'motion' && !sess) sess = newSession(performance.now());
     if (sess) sess.pauses.push(Math.round(performance.now() - sess.t0));
-    $('start').textContent = 'Stopp'; loop();
+    $('start').textContent = 'Pause'; loop();
   } catch (e) { $('phase').textContent = 'Kamera-Fehler: ' + e.message; }
 };
 // Berührung oder Bewegung des Handys: kurz nicht zählen
@@ -1048,9 +1054,26 @@ addEventListener('devicemotion', e => {
   if (rotHits >= 3) blockedUntil = Math.max(blockedUntil, performance.now() + 1500);
 });
 
-$('reset').onclick = () => { const was = sess; sess = null; if (was) saveSession(true, was); $('infolbl').textContent = 'Schritte/min'; if (running && ENGINE === 'motion') sess = newSession(performance.now());
+let finished = false;
+function resetCounter() {
   count = 0; stamps = []; lastRate = 0; elapsed = 0; fast = false; document.body.classList.remove('fast');
-  $('count').textContent = 0; $('info').textContent = 0; $('time').textContent = '00:00'; };
+  $('count').textContent = 0; $('info').textContent = 0; $('time').textContent = '00:00'; $('infolbl').textContent = 'Schritte/min'; fitW = 0; fitCount();
+}
+$('stopb').onclick = async () => {                      // Stopp: Einheit beenden und speichern
+  if (running) await $('start').onclick();
+  const was = sess;
+  if (was && count > 0) {
+    await saveSession(true, was); sess = null; finished = true;
+    $('phase').textContent = 'Einheit gespeichert ✓ (' + count + ' Schritte)'; $('start').textContent = 'Start';
+  } else { sess = null; resetCounter(); $('start').textContent = 'Start'; }
+};
+$('discard').onclick = async () => {                    // Verwerfen: nichts speichern
+  if ((count > 0 || sess) && !confirm('Einheit verwerfen? Sie wird nicht gespeichert.')) return;
+  if (running) await $('start').onclick();
+  const was = sess; sess = null; finished = false;
+  if (was) { await saveChain; await was.rawChain; try { await dbDel('sessions', was.id); await dbDel('curves', was.id); for (let n = 0; n < was.rawN; n++) await dbDel('raw', was.id + '_' + n); } catch {} }
+  resetCounter(); $('phase').textContent = 'Einheit verworfen'; $('start').textContent = 'Start';
+};
 
 if (ENGINE !== 'pose') { $('start').disabled = false; $('start').textContent = 'Start'; } else try {
   const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
