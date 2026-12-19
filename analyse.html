@@ -66,6 +66,11 @@
     </div>
   </div>
   <div class="card">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">
+      <label>Zeitraum <select id="zsel"><option value="0">ganze Einheit</option><option value="120000">2 min</option><option value="60000">60 s</option><option value="30000" selected>30 s</option><option value="15000">15 s</option><option value="8000">8 s</option></select></label>
+      <button id="zprev" style="cursor:pointer">◀</button><input type="range" id="zpos" min="0" max="1000" value="0" style="flex:1;min-width:140px;cursor:pointer"><button id="znext" style="cursor:pointer">▶</button>
+      <small id="zinfo" style="color:var(--mut)">Tipp: Mausrad über der Grafik zoomt, Ziehen verschiebt.</small>
+    </div>
     <canvas id="chart"></canvas>
     <div class="leg">
       <span><i style="background:#2563eb"></i>Beinwechsel-Kurve D</span>
@@ -94,6 +99,9 @@ const CORECODE = "\n// Bewegungsraster: misst je Bildspalte die vertikale Bewegu
 const $ = id => document.getElementById(id);
 const CORE = new Function(CORECODE + ';return {makeMotion, NCX, NCY, MC, MW, MH};')();
 const {NCX, NCY, MW, MH} = CORE;
+let GAPS = [], CTA = null, CTEND = 0, z0 = 0, G0 = 1200;
+const ct = t => { let rem = 0; for (const g of GAPS) { if (t >= g.b) rem = g.rem + g.b - g.a - G0; else if (t > g.a) return g.a - g.rem + (t - g.a) / (g.b - g.a) * G0; else break; } return t - rem; };
+const ict = c => { for (const g of GAPS) { const cs = g.a - g.rem; if (c < cs) return c + g.rem; if (c <= cs + G0) return g.a + (c - cs) / G0 * (g.b - g.a); } const l = GAPS[GAPS.length - 1]; return c + (l ? l.rem + l.b - l.a - G0 : 0); };
 let D = null, FR = [], TIMES = [], R = null, T = 0, playing = false, lastNow = 0, hasVid = false, startVals = null;
 const P = ['sens', 'zh', 'zw', 'zp', 'min', 'minh'];
 
@@ -118,6 +126,8 @@ function load(d){
   $('meta').textContent = 'Version ' + (d.version ?? '?') + ' · ' + FR.length + ' Bilder · ' + (TIMES[TIMES.length - 1] / 1000).toFixed(1) + ' s' + (d.taps ? ' · ' + d.taps.length + ' Tipps' : '');
   const f = d.frames || []; $('sApp').textContent = f.length ? Math.max(0, f[f.length - 1].n - f[0].n) : '–';
   $('sTap').textContent = d.taps ? d.taps.length : '–';
+  GAPS = []; CTA = new Float64Array(TIMES.length); { let rem = 0; for (let i = 0; i < TIMES.length; i++) { if (i && TIMES[i] - TIMES[i - 1] > 3000) { GAPS.push({ a: TIMES[i - 1], b: TIMES[i], rem, i }); rem += TIMES[i] - TIMES[i - 1] - G0; } CTA[i] = TIMES[i] - rem; } }
+  CTEND = CTA[CTA.length - 1]; z0 = 0;
   $('seek').max = TIMES[TIMES.length - 1]; T = 0;
   recompute();
 }
@@ -159,45 +169,48 @@ function compare(){
 }
 
 const cvs = $('chart'), cx = cvs.getContext('2d');
+function zlen(){ const sel = $('zsel'); const v = sel.value === '__' ? +sel.querySelector('option[value="__"]').dataset.v : +sel.value; return v && v < CTEND ? v : CTEND; }
 function draw(){
   if (!R) return;
   const dpr = devicePixelRatio || 1, W = cvs.clientWidth, H = cvs.clientHeight; cvs.width = W * dpr; cvs.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const css = getComputedStyle(document.documentElement), fg = css.getPropertyValue('--fg'), mut = css.getPropertyValue('--mut'), line = css.getPropertyValue('--line');
-  const L = 44, Rr = W - 10, tEnd = TIMES[TIMES.length - 1], X = t => L + t / tEnd * (Rr - L);
+  const len = zlen(); z0 = Math.max(0, Math.min(CTEND - len, z0));
+  const L = 44, Rr = W - 10, X = t => L + (ct(t) - z0) / len * (Rr - L), XC = c => L + (c - z0) / len * (Rr - L), z1 = z0 + len;
+  const vis = i => CTA[i] >= z0 - 300 && CTA[i] <= z1 + 300;
   const aTop = 10, aBot = H * .66, bTop = H * .72, bBot = H - 22;
-  let mx = 10; for (const v of R.dArr) mx = Math.max(mx, Math.abs(v) * 1.1);
+  let mx = 10; for (let i = 0; i < R.dArr.length; i++) if (vis(i)) mx = Math.max(mx, Math.abs(R.dArr[i]) * 1.1);
   const Y = v => (aTop + aBot) / 2 - v / mx * (aBot - aTop) / 2;
   cx.clearRect(0, 0, W, H); cx.font = '11px system-ui'; cx.fillStyle = mut; cx.strokeStyle = line; cx.lineWidth = 1;
-  for (let s = 0; s <= tEnd / 1000; s += 2) { cx.beginPath(); cx.moveTo(X(s * 1000), aTop); cx.lineTo(X(s * 1000), bBot); cx.stroke(); cx.fillText(s + ' s', X(s * 1000) - 8, H - 6); }
+  cx.save(); cx.beginPath(); cx.rect(L, 0, Rr - L, H); cx.clip();
+  const tstep = len <= 10000 ? 1000 : len <= 20000 ? 2000 : len <= 40000 ? 5000 : len <= 90000 ? 10000 : len <= 200000 ? 30000 : 60000;
+  const tr0 = ict(z0), tr1 = ict(z1);
+  for (let s = Math.ceil(tr0 / tstep) * tstep; s <= tr1; s += tstep) { if (GAPS.some(g => s > g.a && s < g.b)) continue; const x = X(s); cx.beginPath(); cx.moveTo(x, aTop); cx.lineTo(x, bBot); cx.stroke(); cx.fillText(tstep >= 60000 ? (s / 60000) + ' min' : (s / 1000) + ' s', x - 8, H - 6); }
   cx.beginPath(); cx.moveTo(L, Y(0)); cx.lineTo(Rr, Y(0)); cx.strokeStyle = mut; cx.stroke();
-  cx.fillText('Kurve D', 4, aTop + 10);
-  // verworfene Bereiche (Größenfilter) hinterlegen
-  const minA = R.p.min;
-  cx.fillStyle = 'rgba(220,38,38,.07)';
-  for (let i = 1; i < TIMES.length; i++) if (R.area[i] < minA || R.hgt[i] < R.p.minh) cx.fillRect(X(TIMES[i - 1]), aTop, Math.max(1, X(TIMES[i]) - X(TIMES[i - 1])), bBot - aTop);
-  // Kurve
-  cx.strokeStyle = '#2563eb'; cx.lineWidth = 1.6; cx.beginPath();
-  TIMES.forEach((t, i) => i ? cx.lineTo(X(t), Y(R.dArr[i])) : cx.moveTo(X(t), Y(R.dArr[i]))); cx.stroke();
-  // App damals
+  // verworfene Bereiche (Größenfilter) hinterlegen – nicht über Pausen hinweg
+  const minA = R.p.min; cx.fillStyle = 'rgba(220,38,38,.07)';
+  for (let i = 1; i < TIMES.length; i++) if (vis(i) && TIMES[i] - TIMES[i - 1] <= 3000 && (R.area[i] < minA || R.hgt[i] < R.p.minh)) cx.fillRect(XC(CTA[i - 1]), aTop, Math.max(1, XC(CTA[i]) - XC(CTA[i - 1])), bBot - aTop);
+  const poly = (fn) => { cx.beginPath(); let f = true; for (let i = 0; i < TIMES.length; i++) { if (!vis(i)) { f = true; continue; } if (i && TIMES[i] - TIMES[i - 1] > 3000) f = true; const x = XC(CTA[i]), y = fn(i); f ? cx.moveTo(x, y) : cx.lineTo(x, y); f = false; } cx.stroke(); };
+  cx.strokeStyle = '#2563eb'; cx.lineWidth = 1.6; poly(i => Y(R.dArr[i]));
   const f = D.frames || []; cx.fillStyle = '#9ca3af';
   for (let i = 1; i < f.length; i++) if (f[i].n > f[i - 1].n) cx.fillRect(X(f[i].t) - 1, aBot + 2, 2, 8);
-  // Neuberechnung
-  const dAt = t => { let b = 0; for (let i = 0; i < TIMES.length; i++) if (Math.abs(TIMES[i] - t) < Math.abs(TIMES[b] - t)) b = i; return R.dArr[b]; };
-  for (const e of R.em) { cx.fillStyle = e.ok ? '#16a34a' : '#dc2626'; cx.beginPath(); cx.arc(X(e.t), Y(dAt(e.t)), 5, 0, 7); cx.fill(); }
-  // Tipps
+  const dAt = t => { let b = idxAt(t); if (b > 0 && Math.abs(TIMES[b - 1] - t) < Math.abs(TIMES[b] - t)) b--; return R.dArr[b]; };
+  const rad = len > 90000 ? 3 : 5;
+  for (const e of R.em) { const x = X(e.t); if (x < L - 6 || x > Rr + 6) continue; cx.fillStyle = e.ok ? '#16a34a' : '#dc2626'; cx.beginPath(); cx.arc(x, Y(dAt(e.t)), rad, 0, 7); cx.fill(); }
   cx.fillStyle = '#f59e0b';
-  for (const t of (D.taps || [])) { cx.beginPath(); cx.moveTo(X(t), aBot + 14); cx.lineTo(X(t) - 5, aBot + 24); cx.lineTo(X(t) + 5, aBot + 24); cx.fill(); }
-  // Größe
+  for (const t of (D.taps || [])) { const x = X(t); cx.beginPath(); cx.moveTo(x, aBot + 14); cx.lineTo(x - 5, aBot + 24); cx.lineTo(x + 5, aBot + 24); cx.fill(); }
   let am = Math.max(25, ...R.area) * 1.1; const Yb = v => bBot - v / am * (bBot - bTop);
-  cx.fillStyle = mut; cx.fillText('Größe % (grau)', 4, bTop + 10); cx.fillStyle = '#d97706'; cx.fillText('Höhe % (orange)', 4, bTop + 24);
-  cx.strokeStyle = '#9ca3af'; cx.lineWidth = 1.4; cx.beginPath(); TIMES.forEach((t, i) => i ? cx.lineTo(X(t), Yb(R.area[i])) : cx.moveTo(X(t), Yb(R.area[i]))); cx.stroke();
+  cx.strokeStyle = '#9ca3af'; cx.lineWidth = 1.4; poly(i => Yb(R.area[i]));
   cx.strokeStyle = '#dc2626'; cx.setLineDash([5, 4]); cx.beginPath(); cx.moveTo(L, Yb(minA)); cx.lineTo(Rr, Yb(minA)); cx.stroke(); cx.setLineDash([]);
   const Yh = v => bBot - v / 100 * (bBot - bTop);
-  cx.strokeStyle = '#d97706'; cx.lineWidth = 1.4; cx.beginPath(); TIMES.forEach((t, i) => i ? cx.lineTo(X(t), Yh(R.hgt[i])) : cx.moveTo(X(t), Yh(R.hgt[i]))); cx.stroke();
+  cx.strokeStyle = '#d97706'; cx.lineWidth = 1.4; poly(i => Yh(R.hgt[i]));
   cx.strokeStyle = '#d97706'; cx.setLineDash([2, 4]); cx.beginPath(); cx.moveTo(L, Yh(R.p.minh)); cx.lineTo(Rr, Yh(R.p.minh)); cx.stroke(); cx.setLineDash([]);
-  chartMap = { L, Rr, tEnd };
-  // Cursor
-  cx.strokeStyle = fg; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(X(T), aTop); cx.lineTo(X(T), bBot); cx.stroke();
+  // Pausen: schmaler lila Strich mit Zeit
+  for (const g of GAPS) { const x = XC(g.a - g.rem + G0 / 2); if (x < L - 40 || x > Rr + 40) continue; cx.strokeStyle = '#7c3aed'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(x, aTop); cx.lineTo(x, bBot); cx.stroke(); cx.fillStyle = '#7c3aed'; const m = Math.round((g.b - g.a) / 1000); cx.fillText('Pause ' + (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' min' : m + ' s'), x + 4, aTop + 22); }
+  cx.restore();
+  cx.fillStyle = mut; cx.font = '11px system-ui'; cx.fillText('Kurve D', 4, aTop + 10); cx.fillText('Größe % (grau)', 4, bTop + 10); cx.fillStyle = '#d97706'; cx.fillText('Höhe % (orange)', 4, bTop + 24);
+  chartMap = { L, Rr, len };
+  const xc = X(T); if (xc >= L && xc <= Rr) { cx.strokeStyle = fg; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(xc, aTop); cx.lineTo(xc, bBot); cx.stroke(); }
+  const zp = $('zpos'); zp.max = Math.max(1, Math.round(CTEND - len)); zp.value = Math.round(z0); zp.disabled = len >= CTEND - 1;
 }
 let chartMap = null;
 
@@ -219,6 +232,7 @@ function show(){
   }
   heatX.strokeStyle = '#f59e0b'; heatX.setLineDash([2, 1.5]); heatX.strokeRect(zx + .5, zy + .5, zw - 1, zh - 1); heatX.setLineDash([]);
   $('tlabel').textContent = (T / 1000).toFixed(2) + ' s · Größe ' + R.area[i].toFixed(0) + ' % · Höhe ' + R.hgt[i].toFixed(0) + ' %';
+  { const len = zlen(), c = ct(T); if (len < CTEND && (c < z0 || c > z0 + len)) z0 = c - len * .2; }
   $('seek').value = T; draw();
 }
 
@@ -241,7 +255,15 @@ $('play').onclick = () => {
 $('seek').oninput = e => seek(+e.target.value);
 $('speed').onchange = () => { if (hasVid) $('vid').playbackRate = +$('speed').value; };
 $('voff').onchange = () => seek(T);
-cvs.addEventListener('click', e => { if (!chartMap) return; const r = cvs.getBoundingClientRect(), x = e.clientX - r.left; seek((x - chartMap.L) / (chartMap.Rr - chartMap.L) * chartMap.tEnd); });
+const xToT = x => ict(z0 + (x - chartMap.L) / (chartMap.Rr - chartMap.L) * chartMap.len);
+let dragX = null, dragZ = 0, moved = false;
+cvs.addEventListener('pointerdown', e => { if (!chartMap) return; dragX = e.clientX; dragZ = z0; moved = false; cvs.setPointerCapture(e.pointerId); });
+cvs.addEventListener('pointermove', e => { if (dragX === null) return; const dx = e.clientX - dragX; if (Math.abs(dx) > 4) moved = true; if (moved) { z0 = dragZ - dx / (chartMap.Rr - chartMap.L) * chartMap.len; draw(); } });
+cvs.addEventListener('pointerup', e => { if (dragX === null) return; dragX = null; if (!moved) { const r = cvs.getBoundingClientRect(); seek(xToT(e.clientX - r.left)); } });
+cvs.addEventListener('wheel', e => { if (!chartMap || !D) return; e.preventDefault(); const r = cvs.getBoundingClientRect(), x = e.clientX - r.left, len = zlen(), c = z0 + (x - chartMap.L) / (chartMap.Rr - chartMap.L) * len, nl = Math.max(4000, Math.min(CTEND, len * (e.deltaY > 0 ? 1.3 : 1 / 1.3))); z0 = c - (x - chartMap.L) / (chartMap.Rr - chartMap.L) * nl; const sel = $('zsel'); sel.value = nl >= CTEND - 1 ? '0' : '__'; if (sel.value !== '0') { let o = sel.querySelector('option[value="__"]'); if (!o) { o = document.createElement('option'); o.value = '__'; sel.appendChild(o); } o.textContent = Math.round(nl / 1000) + ' s'; o.dataset.v = nl; sel.value = '__'; } draw(); }, { passive: false });
+$('zsel').onchange = () => { const sel = $('zsel'); if (sel.value !== '__') { const c = ct(T), len = zlen(); z0 = c - len / 2; } draw(); };
+$('zprev').onclick = () => { z0 -= zlen() * .8; draw(); }; $('znext').onclick = () => { z0 += zlen() * .8; draw(); };
+$('zpos').oninput = e => { z0 = +e.target.value; draw(); };
 let deb = 0;
 for (const k of P) $('p_' + k).oninput = e => { e.target.nextElementSibling.textContent = e.target.value + (k === 'sens' ? '' : ' %'); clearTimeout(deb); deb = setTimeout(recompute, 60); };
 $('reset').onclick = () => { if (startVals) { setParams(startVals); recompute(); } };

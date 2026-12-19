@@ -192,7 +192,7 @@
     <a id="vsave" hidden style="display:block;color:var(--accent);margin:8px 0">Video speichern (nur wenn du es mir schicken willst)</a><video id="clip" playsinline controls muted style="width:100%;height:35dvh"></video>
     <label>Tempo <select id="speed"><option value="0.25">Zeitlupe ¼</option><option value="0.5">halb</option><option value="1">normal</option></select></label></div>
   <button id="close">Fertig</button>
-  <small>Version 34 · <span id="fps">0</span> Bilder/s</small>
+  <small>Version 35 · <span id="fps">0</span> Bilder/s</small>
 </dialog>
 
 <script type="module">
@@ -511,7 +511,7 @@ function record(lm, t, w, h, why, dval) {
   $('rec').textContent = 'Aufnahme: ' + Math.ceil((rec.from + 20000 - t) / 1000) + ' s';
   if (t - rec.from >= 20000) {
     [0, .5, 1].forEach(d => beep(1200, d));   // Ende: drei Töne
-    const data = { version: 34, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
+    const data = { version: 35, prof: prefs.prof || '', engine: ENGINE, reasons: REASONS, model: $('model').value, w, h, sens: +$('sens').value, zone: [+$("zh").value, +$("zonew").value, +$("zpos").value], minarea: +$("minarea").value, minh: +$("minh").value, minRun: motion.minRun, maxWide: motion.maxWide, grid: [MW, MH], raw: rec.raw, taps: rec.taps, frames: rec.frames };
     $('save').href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     $('save').download = 'aufnahme-' + Date.now() + '.json';
     $('save').hidden = false;
@@ -769,7 +769,7 @@ async function doSave(final, sx) {
   if (!sx.steps.length) { if (final) for (let n = 0; n < sx.rawN; n++) dbDel('raw', sx.id + '_' + n).catch(() => {}); return; }
   sx.rev++;
   const dur = elapsed, n = sx.steps.length, old = await dbGet('sessions', sx.id).catch(() => null);
-  const r = { id: sx.id, v: 34, date: new Date(sx.id).toISOString(), dur, steps: n, avg: dur > 0 ? Math.round(n / (dur / 60000)) : 0,
+  const r = { id: sx.id, v: 35, date: new Date(sx.id).toISOString(), dur, steps: n, avg: dur > 0 ? Math.round(n / (dur / 60000)) : 0,
     prof: prefs.prof || '', sens: +$('sens').value, zone: [+$('zh').value, +$('zonew').value, +$('zpos').value], minarea: +$('minarea').value, minh: +$('minh').value,
     st: sx.steps.slice(), pauses: sx.pauses.slice(), rawN: sx.rawN, rawIdx: sx.rawIdx.slice(), rawUpN: old?.rawUpN || 0, rawErr: sx.rawErr || '', rev: sx.rev, synced: false, open: !final };
   await dbPut('sessions', r); await dbPut('curves', { id: sx.id, cv: sx.cv });
@@ -890,14 +890,16 @@ function ddraw() {
     g.fillStyle = mut; g.lineWidth = 1; g.fillText(fmtDur(T), W - 38, H - 2);
     g.strokeStyle = fg; g.lineWidth = 2; const wx0 = tx(dT0), wx1 = tx(Math.min(T, dT0 + dwinMs())); g.strokeRect(wx0, 0, Math.max(3, wx1 - wx0), H); }
   { const [g, W, H] = dfit($('dzoom')); g.clearRect(0, 0, W, H);
-    const a = dT0, b = dT0 + dwinMs(), X = t => (t - a) / (b - a) * W, curveH = H - 92, mid = curveH / 2 + 8;
+    const G0 = 1000, dct = t => { let rem = 0; for (const [p0, p1] of PA) { if (t >= p1) rem += p1 - p0 - G0; else if (t > p0) return p0 - rem + (t - p0) / (p1 - p0) * G0; else break; } return t - rem; },
+      dict = c => { let rem = 0; for (const [p0, p1] of PA) { const cs = p0 - rem; if (c < cs) return c + rem; if (c <= cs + G0) return p0 + (c - cs) / G0 * (p1 - p0); rem += p1 - p0 - G0; } return c + rem; };
+    const a = dT0, ca = dct(a), b = dict(ca + dwinMs()), X = t => (dct(t) - ca) / dwinMs() * W, curveH = H - 92, mid = curveH / 2 + 8;
     g.fillStyle = mut; g.font = '11px system-ui'; g.strokeStyle = line; g.lineWidth = 1;
     const step = dwinMs() <= 10000 ? 1000 : dwinMs() <= 20000 ? 2000 : dwinMs() <= 40000 ? 5000 : 10000;
-    for (let t = Math.ceil(a / step) * step; t < b; t += step) { g.beginPath(); g.moveTo(X(t), 14); g.lineTo(X(t), H - 70); g.stroke(); g.fillText(fmtDur(t), X(t) + 3, 12); }
+    for (let t = Math.ceil(a / step) * step; t < b; t += step) { if (inPause(t)) continue; g.beginPath(); g.moveTo(X(t), 14); g.lineTo(X(t), H - 70); g.stroke(); g.fillText(fmtDur(t), X(t) + 3, 12); }
     if (cv && cv.T.length) {
       let vmax = 8; for (let i = 0; i < cv.T.length; i++) if (cv.T[i] >= a && cv.T[i] <= b) vmax = Math.max(vmax, Math.abs(cv.D[i]) / 10, cv.R[i] / 10);
       const Y = v => mid - v / vmax * (curveH / 2 - 8);
-      for (const [p0, p1] of PA) if (p1 > a && p0 < b) { const xa = Math.max(0, X(p0)), xb = Math.min(W, X(p1)); g.fillStyle = 'rgba(124,58,237,.10)'; g.fillRect(xa, 14, xb - xa, H - 84); g.fillStyle = '#7c3aed'; g.fillRect(xa, 14, 2, H - 84); g.fillText('Pause ' + fmtDur(p1 - p0), Math.max(4, xa + 5), 26); }
+      for (const [p0, p1] of PA) if (p1 > a && p0 < b) { const xa = Math.max(0, X(p0)) + G0 / dwinMs() * W / 2; g.fillStyle = '#7c3aed'; g.fillRect(xa - 1, 14, 2, H - 84); g.fillText('Pause ' + fmtDur(p1 - p0), Math.min(W - 70, xa + 5), 26); }
       g.fillStyle = 'rgba(156,163,175,.35)'; for (let i = 0; i < cv.T.length; i++) if (!cv.G[i] && !inPause(cv.T[i]) && cv.T[i] >= a - 100 && cv.T[i] <= b) g.fillRect(X(cv.T[i]), 14, Math.max(1, 100 / (b - a) * W), H - 84);
       g.strokeStyle = line; g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(W, Y(0)); g.stroke();
       g.strokeStyle = '#dc2626'; g.setLineDash([4, 4]); for (const sg of [1, -1]) { g.beginPath(); let f = true; for (let i = 0; i < cv.T.length; i++) { if (cv.T[i] < a - 200 || cv.T[i] > b + 200) continue; const x = X(cv.T[i]), y = Y(sg * cv.R[i] / 10); if (i && cv.T[i] - cv.T[i - 1] > 3000) f = true; f ? g.moveTo(x, y) : g.lineTo(x, y); f = false; } g.stroke(); } g.setLineDash([]);
@@ -951,7 +953,7 @@ $('ddetailb').onclick = async () => {
     if (!seg) { $('tmsg').textContent = 'Für diese Stelle gibt es keine Rohbilder.'; return; }
     const off = seg.T[0], end = seg.T[seg.T.length - 1];
     await tReady;
-    $('tframe').contentWindow.postMessage({ type: 'session', meta: { version: 34, sens: r.sens, zone: r.zone, minarea: r.minarea, minh: r.minh },
+    $('tframe').contentWindow.postMessage({ type: 'session', meta: { version: 35, sens: r.sens, zone: r.zone, minarea: r.minarea, minh: r.minh },
       T: seg.T.map(t => t - off), F: seg.F.buffer, off, st: r.st.filter(t => t >= off && t <= end).map(t => t - off), pauses: (r.pauses || []).filter(t => t >= off && t <= end).map(t => t - off) }, '*', [seg.F.buffer]);
     $('tmsg').textContent = 'Detailanalyse: Rohbilder ab ' + fmtDur(off) + ' (' + seg.T.length + ' Bilder). Die ersten Sekunden dienen nur dem Einschwingen.';
   } catch (e) { $('tmsg').textContent = 'Rohbilder konnten nicht geladen werden: ' + (e.code || e.message); }
