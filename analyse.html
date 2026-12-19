@@ -17,10 +17,11 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
   .stats{display:flex;flex-wrap:wrap;gap:10px}
   .stat{flex:1 1 150px}.stat b{display:block;font-size:26px;line-height:1.1}.stat span{color:var(--mut);font-size:12px}
-  .views{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .views{display:flex;flex-wrap:wrap;justify-content:center;gap:14px}
+  .views figure{flex:0 1 auto}
   .views figure{margin:0}.views figcaption{color:var(--mut);font-size:12px;margin-bottom:4px}
   video,.px{width:100%;background:#000;border-radius:8px;display:block}
-  .px{image-rendering:pixelated;aspect-ratio:3/4;object-fit:contain}
+  .px{image-rendering:pixelated;aspect-ratio:3/4;object-fit:contain;width:auto;height:min(38vh,360px);max-width:100%}
   canvas#chart{width:100%;height:340px;display:block;cursor:pointer}
   .ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   button{font:inherit;padding:7px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
@@ -40,7 +41,6 @@
 <header>
   <h1>Tippel-Zähler · Aufnahme-Analyse</h1>
   <span class="file">Aufnahme (.json) <input type="file" id="fjson" accept=".json,application/json"></span>
-  <span class="file">Video (optional) <input type="file" id="fvid" accept="video/*,.webm,.mp4"></span>
   <small id="meta"></small>
   <label class="file" style="margin-left:auto"><input type="checkbox" id="dark"> Dunkel</label>
 </header>
@@ -53,23 +53,20 @@
   </div>
   <div class="card">
     <div class="views">
-      <figure><figcaption>Video (aus der App)</figcaption><video id="vid" playsinline muted></video><div id="novid" style="color:var(--mut);padding:30px 8px;text-align:center">Kein Video geladen – rechts siehst du, was die App gesehen hat.</div></figure>
       <figure><figcaption>Was die App sieht (36×48) + Zone</figcaption><canvas id="raw" class="px" width="36" height="48"></canvas></figure>
       <figure><figcaption>Bewegung je Zelle: gelb = hoch, blau = runter</figcaption><canvas id="heat" class="px" width="36" height="48"></canvas></figure>
     </div>
-    <div class="ctl" style="margin-top:10px">
-      <button id="play" class="primary">▶ Abspielen</button>
-      <input type="range" id="seek" min="0" max="1000" value="0">
-      <span id="tlabel">0.00 s</span>
-      <label>Tempo <select id="speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option></select></label>
-      <label title="Wenn das Video gegenüber den Daten versetzt wirkt">Video-Versatz (ms) <input type="number" id="voff" value="0" step="50" style="width:80px"></label>
-    </div>
   </div>
   <div class="card">
-    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">
+    <div class="ctl">
+      <button id="play" class="primary">▶ Abspielen</button>
+      <input type="range" id="seek" min="0" max="1000" value="0" style="cursor:pointer">
+      <span id="tlabel">0.00 s</span>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:6px 0 8px">
+      <label>Tempo <select id="speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option></select></label>
       <label>Zeitraum <select id="zsel"><option value="0">ganze Einheit</option><option value="120000">2 min</option><option value="60000">60 s</option><option value="30000" selected>30 s</option><option value="15000">15 s</option><option value="8000">8 s</option></select></label>
-      <button id="zprev" style="cursor:pointer">◀</button><input type="range" id="zpos" min="0" max="1000" value="0" style="flex:1;min-width:140px;cursor:pointer"><button id="znext" style="cursor:pointer">▶</button>
-      <small id="zinfo" style="color:var(--mut)">Tipp: Mausrad über der Grafik zoomt, Ziehen verschiebt.</small>
+      <small id="zinfo" style="color:var(--mut);margin:0">Mausrad über der Kurve zoomt, Ziehen verschiebt.</small>
     </div>
     <canvas id="chart"></canvas>
     <div class="leg">
@@ -93,7 +90,7 @@
     <p><small>Die Regler rechnen die Aufnahme sofort mit demselben Zählcode wie die App neu. So siehst du, was eine andere Einstellung bei genau diesen Bildern gebracht hätte. Die Anfangswerte sind die aus der Aufnahme.</small> <button id="reset">Werte aus der Aufnahme</button></p>
   </div>
 </main>
-<div id="hint">Wähle oben die Aufnahme-Datei (.json) aus. Optional das gespeicherte Video dazu.<br><small>Alles läuft nur in diesem Browser-Tab, nichts wird hochgeladen.</small></div>
+<div id="hint">Wähle oben die Aufnahme-Datei (.json) aus.<br><small>Alles läuft nur in diesem Browser-Tab, nichts wird hochgeladen.</small></div>
 <script>
 const CORECODE = "\n// Bewegungsraster: misst je Bildspalte die vertikale Bewegung (Lucas-Kanade) im Beinbereich,\n// lernt selbst, in welchen Spalten die abwechselnde Beinbewegung steckt, und z\u00e4hlt jede\n// Richtungsumkehr dieses Signals als Schritt.\nconst MW = 36, MH = 48, MC = 2, NCX = MW / MC, NCY = MH / MC;\nconst MSCALE = 3.3;\nlet MR0 = Math.round(NCY * .4), MR1 = Math.floor(NCY * .95), MX0 = 0, MX1 = NCX;   // Zone: H\u00f6he und Breite einstellbar\nfunction makeMotion(onStep) {\n  const num = new Float64Array(NCX), den = new Float64Array(NCX), x = new Float64Array(NCX), C = new Float64Array(NCX * NCX);\n  const cellV = new Float32Array(NCX * NCY);\n  const api = { cells: cellV, thr: 0, pending: 0, floor: 2.0, setRows: (a, b) => { MR0 = a; MR1 = b; }, setCols: (a, b) => { MX0 = a; MX1 = b; }, d: 0, reset, pause, feed };\n  let prev = null, lastT = 0, u, acc, S, dirn, ext, lastExt, lastEmit, started, warm = true, pend = [], lastRaw = -1e9, shakeEma = 0, hold = 0;\n  function pause() { api.pending = 0; pend = []; prev = null; acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; }\n  function reset() {\n    pause(); C.fill(0); lastEmit = 0; warm = true; pend = []; shakeEma = 0; hold = 0;\n    u = Float64Array.from({ length: NCX }, (_, k) => (k < NCX / 2 ? 1 : -1) / Math.sqrt(NCX));\n  }\n  function zig(v, t) {\n    const thr = Math.max(api.floor, .3 * S); api.thr = thr;\n    if (!started) { started = true; ext = v; }\n    const emit = () => {\n      lastEmit = t;\n      if (t - lastRaw > 2500) { warm = true; pend = []; }      // nach Pause: erst Rhythmus abwarten\n      lastRaw = t;\n      if (!warm) { onStep(t); return; }\n      if (pend.length && t - pend[pend.length - 1] > 1800) pend = [];\n      pend.push(t);\n      if (pend.length >= 4) {                                  // 4 gleichm\u00e4\u00dfige Schritte = echtes Tippeln\n        const iv = pend.slice(1).map((v, i) => v - pend[i]);\n        if (Math.max(...iv) < 2.5 * Math.min(...iv)) { warm = false; pend.forEach(onStep); pend = []; }\n        else pend.shift();\n      }\n      api.pending = warm ? pend.length : 0;\n    };\n    if (dirn === 0) {\n      if (v > ext + thr) { dirn = 1; ext = v; } else if (v < ext - thr) { dirn = -1; ext = v; } else if (v > ext) ext = v;\n    } else if (dirn === 1) {\n      if (v > ext) ext = v;\n      else if (ext - v > thr) {\n        emit();\n        S = S === 0 ? (lastExt === null ? ext - v : ext - lastExt) : .7 * S + .3 * Math.abs(ext - (lastExt === null ? v : lastExt));\n        lastExt = ext; dirn = -1; ext = v;\n      }\n    } else {\n      if (v < ext) ext = v;\n      else if (v - ext > thr) {\n        emit();\n        if (lastExt !== null) S = .7 * S + .3 * Math.abs(lastExt - ext);\n        lastExt = ext; dirn = 1; ext = v;\n      }\n    }\n  }\n  function feed(B, t) {                       // B: Graustufen MW*MH\n    const A = prev; prev = Float32Array.from(B);\n    const dtMs = t - lastT; lastT = t;\n    if (!A || dtMs > 250) return;\n    const dt = Math.max(dtMs, 8) / 1000;\n    num.fill(0); den.fill(0); cellV.fill(0);\n    for (let cx = MX0; cx < MX1; cx++) {\n      let n = 0, dd = 0;\n      for (let cy = MR0; cy < MR1; cy++) {\n        let syy = 0, sxx = 0, sxy = 0, syt = 0, sxt = 0, e = 0;\n        for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {\n          const y = cy * MC + dy, xx = cx * MC + dx, i = y * MW + xx, it = B[i] - A[i];\n          const iy = y > 0 && y < MH - 1 ? ((A[i + MW] + B[i + MW]) - (A[i - MW] + B[i - MW])) / 4 : 0;\n          const ix = xx > 0 && xx < MW - 1 ? ((A[i + 1] + B[i + 1]) - (A[i - 1] + B[i - 1])) / 4 : 0;\n          syy += iy * iy; sxx += ix * ix; sxy += ix * iy; syt += iy * it; sxt += ix * it; e += it * it;\n        }\n        const det = sxx * syy - sxy * sxy + 1e-3;\n        if (syy > 20 && sxx > 20 && det > 400) {\n          const vy = Math.max(-2, Math.min(2, -(sxx * syt - sxy * sxt) / det));\n          n += vy * e; dd += e; cellV[cy * NCX + cx] = vy * Math.min(1, e / 150);\n        }\n      }\n      num[cx] = n; den[cx] = dd;\n    }\n    let sum = 0, mean = 0;\n    for (let k = 0; k < NCX; k++) sum += den[k];\n    for (let k = MX0; k < MX1; k++) { x[k] = num[k] / (sum + 1e-3); mean += x[k]; }\n    mean /= (MX1 - MX0); for (let k = MX0; k < MX1; k++) x[k] -= mean;\n    let rr = 0; for (let k = 0; k < NCX; k++) rr += x[k] * x[k];\n    // Kamera wackelt/wird gehalten: alles bewegt sich gleichsinnig, beim Tippeln gegensinnig\n    shakeEma += (Math.abs(mean) / (Math.sqrt(rr / (MX1 - MX0)) + 1e-6) - shakeEma) * Math.min(1, dt / .25);\n    if (shakeEma > 1) hold = t + 600;\n    if (t < hold) { acc = 0; dirn = 0; started = false; S = 0; lastExt = null; api.d = 0; api.shake = true; return; }\n    api.shake = false;\n    const ac = Math.exp(-dt / 6);\n    for (let i = 0; i < NCX; i++) for (let j = 0; j < NCX; j++) C[i * NCX + j] = ac * C[i * NCX + j] + (1 - ac) * x[i] * x[j];\n    for (let r = 0; r < 2; r++) {             // gelernte Gewichtung: wichtigste Bewegungsrichtung der Spalten\n      const v = new Float64Array(NCX); let nv = 0, dot = 0;\n      for (let i = 0; i < NCX; i++) { let a = 0; for (let j = 0; j < NCX; j++) a += C[i * NCX + j] * u[j]; v[i] = a; nv += a * a; dot += a * u[i]; }\n      nv = Math.sqrt(nv);\n      if (nv > 1e-9) { const sg = dot < 0 ? -1 : 1; for (let i = 0; i < NCX; i++) u[i] = sg * v[i] / nv; }\n    }\n    let ux = 0; for (let k = 0; k < NCX; k++) ux += u[k] * x[k];\n    acc = acc * Math.exp(-dt) + ux;\n    api.d = acc * 100 / MH * MSCALE;\n    if (S > 0 && t - lastEmit > 1500) S *= Math.exp(-dt / 3);   // nach Pause wieder empfindlich\n    zig(api.d, t);\n  }\n  reset();\n  return api;\n}\n";
 const $ = id => document.getElementById(id);
@@ -102,7 +99,7 @@ const {NCX, NCY, MW, MH} = CORE;
 let GAPS = [], CTA = null, CTEND = 0, z0 = 0, G0 = 1200;
 const ct = t => { let rem = 0; for (const g of GAPS) { if (t >= g.b) rem = g.rem + g.b - g.a - G0; else if (t > g.a) return g.a - g.rem + (t - g.a) / (g.b - g.a) * G0; else break; } return t - rem; };
 const ict = c => { for (const g of GAPS) { const cs = g.a - g.rem; if (c < cs) return c + g.rem; if (c <= cs + G0) return g.a + (c - cs) / G0 * (g.b - g.a); } const l = GAPS[GAPS.length - 1]; return c + (l ? l.rem + l.b - l.a - G0 : 0); };
-let D = null, FR = [], TIMES = [], R = null, T = 0, playing = false, lastNow = 0, hasVid = false, startVals = null;
+let D = null, FR = [], TIMES = [], R = null, T = 0, playing = false, lastNow = 0, startVals = null;
 const P = ['sens', 'zh', 'zw', 'zp', 'min', 'minh'];
 
 function decode(b){ const s = atob(b), a = new Float32Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
@@ -128,7 +125,7 @@ function load(d){
   $('sTap').textContent = d.taps ? d.taps.length : '–';
   GAPS = []; CTA = new Float64Array(TIMES.length); { let rem = 0; for (let i = 0; i < TIMES.length; i++) { if (i && TIMES[i] - TIMES[i - 1] > 3000) { GAPS.push({ a: TIMES[i - 1], b: TIMES[i], rem, i }); rem += TIMES[i] - TIMES[i - 1] - G0; } CTA[i] = TIMES[i] - rem; } }
   CTEND = CTA[CTA.length - 1]; z0 = 0;
-  $('seek').max = TIMES[TIMES.length - 1]; T = 0;
+  $('seek').max = Math.round(CTEND); T = 0;
   recompute();
 }
 function setParams(v){ for (const k of P) { $('p_' + k).value = v[k]; $('p_' + k).nextElementSibling.textContent = v[k] + (k === 'sens' ? '' : ' %'); } }
@@ -210,7 +207,6 @@ function draw(){
   cx.fillStyle = mut; cx.font = '11px system-ui'; cx.fillText('Kurve D', 4, aTop + 10); cx.fillText('Größe % (grau)', 4, bTop + 10); cx.fillStyle = '#d97706'; cx.fillText('Höhe % (orange)', 4, bTop + 24);
   chartMap = { L, Rr, len };
   const xc = X(T); if (xc >= L && xc <= Rr) { cx.strokeStyle = fg; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(xc, aTop); cx.lineTo(xc, bBot); cx.stroke(); }
-  const zp = $('zpos'); zp.max = Math.max(1, Math.round(CTEND - len)); zp.value = Math.round(z0); zp.disabled = len >= CTEND - 1;
 }
 let chartMap = null;
 
@@ -233,28 +229,25 @@ function show(){
   heatX.strokeStyle = '#f59e0b'; heatX.setLineDash([2, 1.5]); heatX.strokeRect(zx + .5, zy + .5, zw - 1, zh - 1); heatX.setLineDash([]);
   $('tlabel').textContent = (T / 1000).toFixed(2) + ' s · Größe ' + R.area[i].toFixed(0) + ' % · Höhe ' + R.hgt[i].toFixed(0) + ' %';
   { const len = zlen(), c = ct(T); if (len < CTEND && (c < z0 || c > z0 + len)) z0 = c - len * .2; }
-  $('seek').value = T; draw();
+  $('seek').value = Math.round(ct(T)); draw();
 }
 
-function seek(t){ T = Math.max(0, Math.min(TIMES[TIMES.length - 1], t)); if (hasVid) $('vid').currentTime = Math.max(0, (T + (+$('voff').value)) / 1000); show(); }
+function seek(t){ T = Math.max(0, Math.min(TIMES[TIMES.length - 1], t)); show(); }
 function tick(now){
   if (!playing) return;
   const sp = +$('speed').value;
   T += (now - lastNow) * sp; lastNow = now;
-  if (T >= TIMES[TIMES.length - 1]) { playing = false; $('play').textContent = '▶ Abspielen'; if (hasVid) $('vid').pause(); T = TIMES[TIMES.length - 1]; }
+  if (T >= TIMES[TIMES.length - 1]) { playing = false; $('play').textContent = '▶ Abspielen'; T = TIMES[TIMES.length - 1]; }
   show(); requestAnimationFrame(tick);
 }
 $('play').onclick = () => {
   if (!D) return;
-  if (playing) { playing = false; $('play').textContent = '▶ Abspielen'; if (hasVid) $('vid').pause(); return; }
+  if (playing) { playing = false; $('play').textContent = '▶ Abspielen'; return; }
   if (T >= TIMES[TIMES.length - 1] - 50) T = 0;
   playing = true; $('play').textContent = '❚❚ Pause'; lastNow = performance.now();
-  if (hasVid) { const v = $('vid'); v.playbackRate = +$('speed').value; v.currentTime = Math.max(0, (T + (+$('voff').value)) / 1000); v.play().catch(() => {}); }
   requestAnimationFrame(tick);
 };
-$('seek').oninput = e => seek(+e.target.value);
-$('speed').onchange = () => { if (hasVid) $('vid').playbackRate = +$('speed').value; };
-$('voff').onchange = () => seek(T);
+$('seek').oninput = e => seek(ict(+e.target.value));
 const xToT = x => ict(z0 + (x - chartMap.L) / (chartMap.Rr - chartMap.L) * chartMap.len);
 let dragX = null, dragZ = 0, moved = false;
 cvs.addEventListener('pointerdown', e => { if (!chartMap) return; dragX = e.clientX; dragZ = z0; moved = false; cvs.setPointerCapture(e.pointerId); });
@@ -262,14 +255,10 @@ cvs.addEventListener('pointermove', e => { if (dragX === null) return; const dx 
 cvs.addEventListener('pointerup', e => { if (dragX === null) return; dragX = null; if (!moved) { const r = cvs.getBoundingClientRect(); seek(xToT(e.clientX - r.left)); } });
 cvs.addEventListener('wheel', e => { if (!chartMap || !D) return; e.preventDefault(); const r = cvs.getBoundingClientRect(), x = e.clientX - r.left, len = zlen(), c = z0 + (x - chartMap.L) / (chartMap.Rr - chartMap.L) * len, nl = Math.max(4000, Math.min(CTEND, len * (e.deltaY > 0 ? 1.3 : 1 / 1.3))); z0 = c - (x - chartMap.L) / (chartMap.Rr - chartMap.L) * nl; const sel = $('zsel'); sel.value = nl >= CTEND - 1 ? '0' : '__'; if (sel.value !== '0') { let o = sel.querySelector('option[value="__"]'); if (!o) { o = document.createElement('option'); o.value = '__'; sel.appendChild(o); } o.textContent = Math.round(nl / 1000) + ' s'; o.dataset.v = nl; sel.value = '__'; } draw(); }, { passive: false });
 $('zsel').onchange = () => { const sel = $('zsel'); if (sel.value !== '__') { const c = ct(T), len = zlen(); z0 = c - len / 2; } draw(); };
-$('zprev').onclick = () => { z0 -= zlen() * .8; draw(); }; $('znext').onclick = () => { z0 += zlen() * .8; draw(); };
-$('zpos').oninput = e => { z0 = +e.target.value; draw(); };
 let deb = 0;
 for (const k of P) $('p_' + k).oninput = e => { e.target.nextElementSibling.textContent = e.target.value + (k === 'sens' ? '' : ' %'); clearTimeout(deb); deb = setTimeout(recompute, 60); };
 $('reset').onclick = () => { if (startVals) { setParams(startVals); recompute(); } };
 $('fjson').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { load(JSON.parse(await f.text())); } catch (err) { alert('Datei konnte nicht gelesen werden: ' + err.message); } };
-$('fvid').onchange = e => { const f = e.target.files[0]; if (!f) return; const v = $('vid'); v.src = URL.createObjectURL(f); hasVid = true; v.style.display = 'block'; $('novid').style.display = 'none'; v.onloadedmetadata = () => seek(T); };
-$('vid').style.display = 'none';
 try { if (localStorage.getItem('analyseDark') === '1') { $('dark').checked = true; document.documentElement.dataset.theme = 'dark'; } } catch (e) {}
 $('dark').onchange = () => { document.documentElement.dataset.theme = $('dark').checked ? 'dark' : ''; try { localStorage.setItem('analyseDark', $('dark').checked ? '1' : '0'); } catch (e) {} draw(); };
 addEventListener('resize', draw);
@@ -281,7 +270,7 @@ addEventListener('message', e => {
   load({ version: m.meta.version, sens: m.meta.sens, zone: m.meta.zone, minarea: m.meta.minarea, minh: m.meta.minh, rawBin: { T: m.T, F: new Uint8Array(m.F) }, pauses: m.pauses, frames });
 });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', async e => { e.preventDefault(); for (const f of e.dataTransfer.files) { if (/json$/i.test(f.name)) { try { load(JSON.parse(await f.text())); } catch (err) { alert(err.message); } } else if (f.type.startsWith('video') || /\.(webm|mp4)$/i.test(f.name)) { $('vid').src = URL.createObjectURL(f); hasVid = true; $('vid').style.display = 'block'; $('novid').style.display = 'none'; } } });
+addEventListener('drop', async e => { e.preventDefault(); for (const f of e.dataTransfer.files) if (/json$/i.test(f.name)) { try { load(JSON.parse(await f.text())); } catch (err) { alert(err.message); } } });
 </script>
 </body>
 </html>
